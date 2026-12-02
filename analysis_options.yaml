@@ -3,6 +3,9 @@ include: package:flutter_lints/flutter.yaml
 analyzer:
   exclude:
     - build/**
+    # The Hub is its own Dart package (own pubspec and analysis_options), analyzed in its own folder by CI's hub
+    # job. From here its test-only import (package:test) can't be found.
+    - hub/**
     - android/**
     - ios/**
     - web/**
