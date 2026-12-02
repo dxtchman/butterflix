@@ -44,6 +44,7 @@ dependencies:
   media_kit_libs_video: ^1.0.7
   material_ui: ^1.12.0
   connectivity_plus: ^7.3.2
+  web_socket_channel: ^3.0.3
 
 dev_dependencies:
   mediafy_hub:

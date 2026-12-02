@@ -1,7 +1,10 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../core/hub_client.dart';
 import '../core/state.dart';
+import '../core/watch_together.dart';
+import 'player_screen.dart';
 import '../theme/mediafy_theme.dart';
 import 'cards.dart';
 import 'common.dart';
@@ -45,6 +48,10 @@ class HomeScreen extends ConsumerWidget {
               SliverToBoxAdapter(
                 child: HomeHero(items: data.featured, topInset: top, sidePadding: side),
               ),
+              if (ref.watch(hubLinkProvider).value != null)
+                SliverToBoxAdapter(
+                  child: Padding(padding: EdgeInsets.fromLTRB(side, 16, side, 0), child: const WatchTogetherStrip()),
+                ),
               if (data.problems.isNotEmpty)
                 SliverToBoxAdapter(
                   child: Padding(
@@ -73,6 +80,86 @@ class HomeScreen extends ConsumerWidget {
           ),
         );
       },
+    );
+  }
+}
+
+/// "Watch Together: join a friend with a code".
+class WatchTogetherStrip extends ConsumerWidget {
+  const WatchTogetherStrip({super.key});
+
+  Future<void> _join(BuildContext context, WidgetRef ref) async {
+    final code = await showDialog<String>(
+      context: context,
+      builder: (d) {
+        final controller = TextEditingController();
+        return AlertDialog(
+          title: const Text('Join Watch Together'),
+          content: TextField(
+            controller: controller,
+            autofocus: true,
+            textCapitalization: TextCapitalization.characters,
+            maxLength: 6,
+            decoration: const InputDecoration(labelText: 'Room code', counterText: ''),
+            onSubmitted: (v) => Navigator.pop(d, v),
+          ),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(d), child: const Text('Cancel')),
+            FilledButton(onPressed: () => Navigator.pop(d, controller.text), child: const Text('Join')),
+          ],
+        );
+      },
+    );
+    if (code == null || code.trim().isEmpty || !context.mounted) return;
+    final messenger = ScaffoldMessenger.of(context);
+    try {
+      final room = ref.read(watchTogetherProvider.notifier);
+      final description = await room.join(code);
+      final mine = await resolveForMe(ref, description);
+      if (mine == null) {
+        room.leave();
+        messenger.showSnackBar(SnackBar(content: Text("\"${description['title']}\" isn't on any of your servers.")));
+        return;
+      }
+      if (!context.mounted) return;
+      await playItem(context, mine, start: room.lastPlayback?.position ?? Duration.zero);
+    } catch (e) {
+      messenger.showSnackBar(SnackBar(content: Text("Couldn't join: $e")));
+    }
+  }
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final look = context.look;
+    return Frosted(
+      radius: look.cardRadius < 8 ? 6 : 16,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+        child: Row(
+          children: [
+            Icon(Icons.groups_rounded, color: look.accentGradient?.colors.first ?? look.accent),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Text.rich(
+                TextSpan(
+                  children: [
+                    const TextSpan(
+                      text: 'Watch Together  ',
+                      style: TextStyle(fontWeight: FontWeight.w700),
+                    ),
+                    TextSpan(
+                      text: 'Start one from any player, or join a friend with their code.',
+                      style: TextStyle(color: look.textDim),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+            const SizedBox(width: 12),
+            FilledButton(onPressed: () => _join(context, ref), child: const Text('Join')),
+          ],
+        ),
+      ),
     );
   }
 }

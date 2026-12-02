@@ -20,6 +20,7 @@ import '../core/models.dart';
 import '../core/playback_prefs.dart';
 import '../core/profiles.dart';
 import '../core/state.dart';
+import '../core/watch_together.dart';
 import '../theme/mediafy_theme.dart';
 import 'common.dart';
 
@@ -94,6 +95,25 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
   /// version switch picked up).
   late Duration _floor = widget.start;
 
+  // Watch Together
+  late final WatchTogether _room = ref.read(watchTogetherProvider.notifier);
+  final _roomSubs = <StreamSubscription<Object?>>[];
+  DateTime _applyingRemoteUntil = DateTime(0);
+  Duration _lastPos = Duration.zero;
+  DateTime _lastPosAt = DateTime.now();
+  Timer? _heartbeat;
+  bool _roomPanel = false;
+  ChatLine? _floatingReaction;
+  Timer? _reactionTimer;
+  int _seenChat = 0;
+  bool _roomWasJoined = false;
+
+  bool get _inRoom {
+    final s = ref.read(watchTogetherProvider);
+    if (!s.active || s.item == null) return false;
+    return fromDescription(s.item!).matchKey == widget.item.matchKey;
+  }
+
   PlaybackPrefs get _prefs => ref.read(playbackPrefsProvider);
 
   /// Read once: the final "stopped" report runs in dispose(), where ref is
@@ -132,7 +152,8 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
       if (_nightMode) _applyNightMode(true);
       _report(PlaybackEvent.started);
       unawaited(_loadExtras());
-      if (widget.chain >= 3) {
+      if (_inRoom) _enterRoom();
+      if (widget.chain >= 3 && !_inRoom) {
         await _player.pause();
         if (mounted) setState(() => _stillWatching = true);
       }
@@ -141,6 +162,7 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
           _player.stream.playing.listen((playing) {
             if (_wasPlaying && !playing) _report(PlaybackEvent.paused);
             if (!_wasPlaying && playing) _report(PlaybackEvent.progress);
+            if (_wasPlaying != playing && _inRoom && !_applyingRemote) _sendRoomState();
             _wasPlaying = playing;
           }),
         )
@@ -200,6 +222,7 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
 
   void _onPosition(Duration pos) {
     if (!mounted || _advancing) return;
+    _watchForSeek(pos);
     final prefs = _prefs;
     final active = _segments.where((s) => s.contains(pos) && prefs.skipFor(s.kind) != SkipMode.off).firstOrNull;
     if (active != null && prefs.skipFor(active.kind) == SkipMode.auto && _autoSkipped.add(active)) {
@@ -278,6 +301,8 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
     _advancing = true;
     _countdownTimer?.cancel();
     _finish();
+    // The host takes the room along to the next episode.
+    if (_inRoom && ref.read(watchTogetherProvider).host) _room.changeItem(next);
     Navigator.of(context).pushReplacement(
       MaterialPageRoute(
         fullscreenDialog: true,
@@ -288,6 +313,118 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
         ),
       ),
     );
+  }
+
+  // ------------------------------------------------------- watch together
+
+  /// Follows the room: others' play / pause / seek are applied here, and
+  /// this user's own changes are sent (but not the ones just applied, so
+  /// nothing echoes back).
+  void _enterRoom() {
+    _roomWasJoined = true;
+    _roomSubs
+      ..add(_room.playback.listen(_applyRemote))
+      ..add(
+        _room.itemChanges.listen((item) async {
+          if (fromDescription(item).matchKey == widget.item.matchKey) return;
+          final mine = await resolveForMe(ref, item);
+          if (!mounted) return;
+          if (mine == null) {
+            ScaffoldMessenger.of(
+              context,
+            ).showSnackBar(const SnackBar(content: Text("The room moved on to something that isn't on your servers.")));
+            return;
+          }
+          _next = mine;
+          _goNext(auto: false);
+        }),
+      );
+    final last = _room.lastPlayback;
+    if (last != null) _applyRemote(last);
+    // The host keeps everyone within a couple of seconds.
+    _heartbeat = Timer.periodic(const Duration(seconds: 8), (_) {
+      if (ref.read(watchTogetherProvider).host && _player.state.playing) _sendRoomState();
+    });
+  }
+
+  void _applyRemote(RoomPlayback p) {
+    if (!mounted) return;
+    _applyingRemoteUntil = DateTime.now().add(const Duration(milliseconds: 1500));
+    final here = _player.state.position;
+    // Allow for a little network delay when the room is playing.
+    final target = p.position + (p.playing ? const Duration(milliseconds: 250) : Duration.zero);
+    if ((here - target).abs() > const Duration(seconds: 2)) _player.seek(target);
+    if (p.playing && !_player.state.playing) _player.play();
+    if (!p.playing && _player.state.playing) _player.pause();
+  }
+
+  bool get _applyingRemote => DateTime.now().isBefore(_applyingRemoteUntil);
+
+  void _sendRoomState() => _room.sendPlayback(playing: _player.state.playing, position: _player.state.position);
+
+  /// Called on every position tick: a jump much bigger than the time that
+  /// passed is a seek by this user.
+  void _watchForSeek(Duration pos) {
+    final now = DateTime.now();
+    final expected = _lastPos + (_player.state.playing ? now.difference(_lastPosAt) * _speed : Duration.zero);
+    final jumped = (pos - expected).abs() > const Duration(seconds: 3);
+    _lastPos = pos;
+    _lastPosAt = now;
+    if (jumped && _inRoom && !_applyingRemote) _sendRoomState();
+  }
+
+  Future<void> _watchTogether() async {
+    final room = ref.read(watchTogetherProvider);
+    if (room.active && _inRoom) {
+      setState(() => _roomPanel = !_roomPanel);
+      return;
+    }
+    try {
+      final code = await _room.start(widget.item);
+      _enterRoom();
+      _sendRoomState();
+      if (!mounted) return;
+      setState(() => _roomPanel = true);
+      await showDialog<void>(
+        context: context,
+        builder: (d) => AlertDialog(
+          title: const Text('Watch Together'),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const Text('Friends join with this code: Mediafy → For You → Watch Together → Join.'),
+              const SizedBox(height: 16),
+              SelectableText(code, style: const TextStyle(fontSize: 40, fontWeight: FontWeight.w900, letterSpacing: 8)),
+              const SizedBox(height: 8),
+              const Text(
+                'Everyone plays it from their own server; play, pause and seeking stay in sync.',
+                textAlign: TextAlign.center,
+              ),
+            ],
+          ),
+          actions: [
+            TextButton(
+              onPressed: () {
+                Clipboard.setData(ClipboardData(text: code));
+                Navigator.pop(d);
+              },
+              child: const Text('Copy code'),
+            ),
+            FilledButton(onPressed: () => Navigator.pop(d), child: const Text('Start')),
+          ],
+        ),
+      );
+    } catch (e) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text("Couldn't start: $e")));
+    }
+  }
+
+  void _showReaction(ChatLine line) {
+    setState(() => _floatingReaction = line);
+    _reactionTimer?.cancel();
+    _reactionTimer = Timer(const Duration(milliseconds: 2200), () {
+      if (mounted) setState(() => _floatingReaction = null);
+    });
   }
 
   // ------------------------------------------------------------ versions
@@ -585,6 +722,13 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
   void dispose() {
     _finish();
     _countdownTimer?.cancel();
+    _heartbeat?.cancel();
+    _reactionTimer?.cancel();
+    for (final s in _roomSubs) {
+      s.cancel();
+    }
+    // Closing the player leaves the room; moving to the next episode doesn't.
+    if (!_advancing && _roomWasJoined) _room.leave();
     for (final s in _subs) {
       s.cancel();
     }
@@ -674,6 +818,7 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
       button('Playback speed', Icons.speed_rounded, _pickSpeed, on: _speed != 1),
       if (!kIsWeb) button('Night mode', Icons.nightlight_round, _toggleNight, on: _nightMode),
       if (_next != null) button('Next episode', Icons.skip_next_rounded, () => _goNext(auto: false)),
+      if (!kIsWeb) button('Watch Together', Icons.groups_rounded, _watchTogether, on: _roomWasJoined),
     ];
 
     final mobile = MaterialVideoControlsThemeData(
@@ -706,6 +851,13 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
     final overlayBottom = wide ? 96.0 : 84.0;
     final active = _active;
     final showSkip = active != null && _prefs.skipFor(active.kind) == SkipMode.button && !_upNext && !_stillWatching;
+    final room = ref.watch(watchTogetherProvider);
+    if (room.chat.length > _seenChat) {
+      final fresh = room.chat.sublist(_seenChat.clamp(0, room.chat.length));
+      _seenChat = room.chat.length;
+      final reaction = fresh.where((l) => l.reaction).lastOrNull;
+      if (reaction != null) WidgetsBinding.instance.addPostFrameCallback((_) => _showReaction(reaction));
+    }
 
     return PopScope(
       canPop: !(_fullscreen && !_isMobile),
@@ -774,6 +926,31 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
                   countdown: _countdown,
                   onPlay: () => _goNext(auto: false),
                   onDismiss: () => _hideUpNext(dismiss: true),
+                ),
+              ),
+            if (_floatingReaction != null)
+              Positioned(
+                left: 32,
+                bottom: overlayBottom + 20,
+                child: _ReactionBubble(line: _floatingReaction!),
+              ),
+            if (_roomPanel && _roomWasJoined)
+              Positioned(
+                right: 0,
+                top: 0,
+                bottom: 0,
+                child: _RoomPanel(
+                  room: room,
+                  onChat: _room.chat,
+                  onReact: _room.react,
+                  onClose: () => setState(() => _roomPanel = false),
+                  onLeave: () {
+                    _room.leave();
+                    setState(() {
+                      _roomPanel = false;
+                      _roomWasJoined = false;
+                    });
+                  },
                 ),
               ),
             if (_stillWatching)
@@ -928,6 +1105,179 @@ class _StillWatching extends StatelessWidget {
               ],
             ),
           ],
+        ),
+      ),
+    );
+  }
+}
+
+class _ReactionBubble extends StatelessWidget {
+  const _ReactionBubble({required this.line});
+
+  final ChatLine line;
+
+  @override
+  Widget build(BuildContext context) {
+    return TweenAnimationBuilder<double>(
+      tween: Tween(begin: 0.6, end: 1),
+      duration: const Duration(milliseconds: 300),
+      curve: Curves.elasticOut,
+      builder: (context, v, child) => Transform.scale(scale: v, child: child),
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+        decoration: BoxDecoration(color: Colors.black.withValues(alpha: 0.6), borderRadius: BorderRadius.circular(999)),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text(line.text, style: const TextStyle(fontSize: 34)),
+            const SizedBox(width: 8),
+            Text(
+              line.from,
+              style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w600),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// Members, chat and reactions for a Watch Together room.
+class _RoomPanel extends StatefulWidget {
+  const _RoomPanel({
+    required this.room,
+    required this.onChat,
+    required this.onReact,
+    required this.onClose,
+    required this.onLeave,
+  });
+
+  final RoomState room;
+  final ValueChanged<String> onChat;
+  final ValueChanged<String> onReact;
+  final VoidCallback onClose;
+  final VoidCallback onLeave;
+
+  @override
+  State<_RoomPanel> createState() => _RoomPanelState();
+}
+
+class _RoomPanelState extends State<_RoomPanel> {
+  final _text = TextEditingController();
+
+  @override
+  void dispose() {
+    _text.dispose();
+    super.dispose();
+  }
+
+  void _send() {
+    widget.onChat(_text.text);
+    _text.clear();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final look = context.look;
+    final room = widget.room;
+    return Frosted(
+      radius: 0,
+      opacity: 0.9,
+      child: SizedBox(
+        width: 320,
+        child: SafeArea(
+          left: false,
+          child: Padding(
+            padding: const EdgeInsets.all(16),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Row(
+                  children: [
+                    const Icon(Icons.groups_rounded, color: Colors.white),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        'Watch Together · ${room.code ?? ''}',
+                        style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w700),
+                      ),
+                    ),
+                    IconButton(
+                      tooltip: 'Hide',
+                      icon: const Icon(Icons.close_rounded, color: Colors.white),
+                      onPressed: widget.onClose,
+                    ),
+                  ],
+                ),
+                Text(
+                  ['${room.members.length} watching', if (room.hostName != null) 'host: ${room.hostName}'].join(' · '),
+                  style: TextStyle(color: look.textDim, fontSize: 12.5),
+                ),
+                const SizedBox(height: 6),
+                Wrap(
+                  spacing: 6,
+                  runSpacing: 6,
+                  children: [for (final m in room.members) Chip(label: Text(m), visualDensity: VisualDensity.compact)],
+                ),
+                if (room.error != null)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 8),
+                    child: Text(room.error!, style: TextStyle(color: Theme.of(context).colorScheme.error)),
+                  ),
+                const Divider(height: 24),
+                Expanded(
+                  child: ListView(
+                    reverse: true,
+                    children: [
+                      for (final line in room.chat.reversed)
+                        Padding(
+                          padding: const EdgeInsets.symmetric(vertical: 3),
+                          child: Text.rich(
+                            TextSpan(
+                              children: [
+                                TextSpan(
+                                  text: '${line.from}  ',
+                                  style: TextStyle(color: look.textDim, fontWeight: FontWeight.w600),
+                                ),
+                                TextSpan(
+                                  text: line.text,
+                                  style: TextStyle(color: Colors.white, fontSize: line.reaction ? 22 : 14),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                    ],
+                  ),
+                ),
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    for (final e in const ['👍', '😂', '😮', '😢', '❤️', '🔥'])
+                      InkWell(
+                        borderRadius: BorderRadius.circular(20),
+                        onTap: () => widget.onReact(e),
+                        child: Padding(
+                          padding: const EdgeInsets.all(6),
+                          child: Text(e, style: const TextStyle(fontSize: 22)),
+                        ),
+                      ),
+                  ],
+                ),
+                const SizedBox(height: 8),
+                TextField(
+                  controller: _text,
+                  onSubmitted: (_) => _send(),
+                  decoration: InputDecoration(
+                    hintText: 'Say something',
+                    suffixIcon: IconButton(tooltip: 'Send', icon: const Icon(Icons.send_rounded), onPressed: _send),
+                  ),
+                ),
+                const SizedBox(height: 8),
+                TextButton(onPressed: widget.onLeave, child: const Text('Leave room')),
+              ],
+            ),
+          ),
         ),
       ),
     );
