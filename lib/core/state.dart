@@ -18,6 +18,18 @@ export 'for_you.dart' show HomeData;
 /// Overridden in main() once preferences are loaded.
 final prefsProvider = Provider<SharedPreferences>((ref) => throw UnimplementedError('prefsProvider'));
 
+/// "Android", "iOS", "Windows", "macOS", "Linux" or "Web".
+String get platformName => kIsWeb
+    ? 'Web'
+    : switch (defaultTargetPlatform) {
+        TargetPlatform.android => 'Android',
+        TargetPlatform.iOS => 'iOS',
+        TargetPlatform.macOS => 'macOS',
+        TargetPlatform.windows => 'Windows',
+        TargetPlatform.linux => 'Linux',
+        TargetPlatform.fuchsia => 'Fuchsia',
+      };
+
 final clientInfoProvider = Provider<ClientInfo>((ref) {
   final prefs = ref.watch(prefsProvider);
   var id = prefs.getString('deviceId');
@@ -25,7 +37,7 @@ final clientInfoProvider = Provider<ClientInfo>((ref) {
     id = ClientInfo.newId();
     prefs.setString('deviceId', id);
   }
-  return ClientInfo(deviceId: id);
+  return ClientInfo(deviceId: id, platform: platformName);
 });
 
 // ------------------------------------------------------------------ theme

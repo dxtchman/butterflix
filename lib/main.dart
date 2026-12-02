@@ -1,5 +1,7 @@
 import 'package:material_ui/material_ui.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:mediafy_core/config.dart';
 import 'package:media_kit/media_kit.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -8,6 +10,8 @@ import 'core/state.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  CoreConfig.browser = kIsWeb;
+  CoreConfig.log = debugPrint;
   MediaKit.ensureInitialized();
   final prefs = await SharedPreferences.getInstance();
   runApp(
