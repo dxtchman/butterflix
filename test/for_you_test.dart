@@ -1,6 +1,7 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mediafy/core/for_you.dart';
 import 'package:mediafy/core/models.dart';
+import 'package:mediafy/core/profiles.dart';
 
 MediaItem movie(
   String id,
@@ -120,5 +121,37 @@ void main() {
     ], now: now);
     final picks = page.rows.firstWhere((r) => r.title.startsWith('Top'));
     expect(picks.items.map((i) => i.title), isNot(contains('Undertow')));
+  });
+
+  test('Not for me hides a title; Love it pulls its genres up', () {
+    final pool = [
+      movie('w1', 'Western One', genres: ['Western'], rating: 6.0),
+      movie('c1', 'Comedy One', genres: ['Comedy'], rating: 8.0),
+      movie('c2', 'Comedy Two', genres: ['Comedy'], rating: 7.9),
+      movie('d1', 'Drama One', genres: ['Drama'], rating: 7.0),
+      movie('d2', 'Drama Two', genres: ['Drama'], rating: 6.9),
+    ];
+    final page = buildForYou(
+      [ServerSnapshot(serverName: 'Home', pool: pool)],
+      now: now,
+      hidden: {pool[1].matchKey},
+      lovedGenres: {'Western': 2},
+    );
+    final picks = page.rows.firstWhere((r) => r.title.startsWith('Top'));
+    expect(picks.items.first.title, 'Western One');
+    expect(picks.items.map((i) => i.title), isNot(contains('Comedy One')));
+  });
+
+  test('kids profiles only see family ratings', () {
+    const kids = ContentFilter(kids: true);
+    MediaItem rated(String? r, {MediaType type = MediaType.movie}) =>
+        MediaItem(accountId: 'a', id: '$r', type: type, title: 'T', officialRating: r);
+    expect(kids.allows(rated('PG')), isTrue);
+    expect(kids.allows(rated('TV-Y7')), isTrue);
+    expect(kids.allows(rated('PG-13')), isFalse);
+    expect(kids.allows(rated('R')), isFalse);
+    expect(kids.allows(rated(null)), isFalse, reason: 'unrated movies are hidden to be safe');
+    expect(kids.allows(rated(null, type: MediaType.episode)), isTrue);
+    expect(const ContentFilter().allows(rated('R')), isTrue);
   });
 }

@@ -53,7 +53,12 @@ class HomeData {
 /// is one card), then scored against a taste profile learned from what you
 /// watched recently: genre weights, decaying with age, plus rating and
 /// freshness. Each row says why it is there.
-HomeData buildForYou(List<ServerSnapshot> snaps, {DateTime? now}) {
+HomeData buildForYou(
+  List<ServerSnapshot> snaps, {
+  DateTime? now,
+  Set<String> hidden = const {},
+  Map<String, int> lovedGenres = const {},
+}) {
   final clock = now ?? DateTime.now();
 
   final resume = mergeAcrossServers(
@@ -77,7 +82,9 @@ HomeData buildForYou(List<ServerSnapshot> snaps, {DateTime? now}) {
       if (e.type == MediaType.episode && e.seriesTitle != null) norm(e.seriesTitle),
   };
   bool fresh(MediaItem m) =>
-      !watched.contains(m.matchKey) && !(m.type == MediaType.series && inProgressShows.contains(norm(m.title)));
+      !watched.contains(m.matchKey) &&
+      !hidden.contains(m.matchKey) &&
+      !(m.type == MediaType.series && inProgressShows.contains(norm(m.title)));
 
   // ---- taste profile: genre -> weight in 0..1
   final taste = <String, double>{};
@@ -92,6 +99,8 @@ HomeData buildForYou(List<ServerSnapshot> snaps, {DateTime? now}) {
       taste[g] = (taste[g] ?? 0) + 0.8;
     }
   }
+  // "Love it" counts for more than a single watch.
+  lovedGenres.forEach((g, n) => taste[g] = (taste[g] ?? 0) + 1.5 * n);
   final top = taste.values.fold<double>(0, max);
   if (top > 0) taste.updateAll((_, v) => v / top);
   final favouriteGenres = (taste.entries.toList()..sort((a, b) => b.value.compareTo(a.value)))

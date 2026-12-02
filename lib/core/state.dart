@@ -11,6 +11,7 @@ import 'jellyfin.dart';
 import 'media_server.dart';
 import 'models.dart';
 import 'plex.dart';
+import 'profiles.dart';
 
 export 'for_you.dart' show HomeData;
 
@@ -30,12 +31,17 @@ final clientInfoProvider = Provider<ClientInfo>((ref) {
 // ------------------------------------------------------------------ theme
 
 class ThemeChoice extends Notifier<String> {
+  /// The active profile's own theme wins over the device default.
   @override
-  String build() => ref.watch(prefsProvider).getString('theme') ?? 'cinema';
+  String build() => ref.watch(activeProfileProvider).theme ?? ref.watch(prefsProvider).getString('theme') ?? 'cinema';
 
   void set(String id) {
     state = id;
     ref.read(prefsProvider).setString('theme', id);
+    if (ref.read(profilesProvider).isNotEmpty) {
+      final p = ref.read(activeProfileProvider);
+      ref.read(profilesProvider.notifier).update(p.copyWith(theme: id));
+    }
   }
 }
 
@@ -136,6 +142,7 @@ class Accounts extends AsyncNotifier<List<ServerAccount>> {
     final next = [...current, account];
     await ref.read(accountStoreProvider).save(next);
     state = AsyncData(next);
+    ref.read(profilesProvider.notifier).attachAccount(account.id);
   }
 
   Future<void> remove(ServerAccount account) async {
@@ -143,6 +150,7 @@ class Accounts extends AsyncNotifier<List<ServerAccount>> {
     await ref.read(accountStoreProvider).forget(account);
     await ref.read(accountStoreProvider).save(next);
     state = AsyncData(next);
+    ref.read(profilesProvider.notifier).detachAccount(account.id);
   }
 }
 
@@ -150,8 +158,10 @@ final accountsProvider = AsyncNotifierProvider<Accounts, List<ServerAccount>>(Ac
 
 final apiProvider = Provider<Api>((ref) => Api());
 
+/// The active profile's servers.
 final serversProvider = Provider<Map<String, MediaServer>>((ref) {
-  final accounts = ref.watch(accountsProvider).value ?? const [];
+  final profile = ref.watch(activeProfileProvider);
+  final accounts = (ref.watch(accountsProvider).value ?? const <ServerAccount>[]).where((a) => profile.uses(a.id));
   final client = ref.watch(clientInfoProvider);
   final api = ref.watch(apiProvider);
   return {
@@ -243,8 +253,26 @@ Future<ServerSnapshot> loadSnapshot(MediaServer server) async {
 
 final homeProvider = FutureProvider<HomeData>((ref) async {
   final servers = ref.watch(serversProvider).values.toList();
+  final filter = ref.watch(contentFilterProvider);
+  final feedback = ref.watch(tasteFeedbackProvider);
   final snaps = await Future.wait(servers.map(loadSnapshot));
-  return buildForYou(snaps);
+  return buildForYou(
+    [
+      for (final s in snaps)
+        ServerSnapshot(
+          serverName: s.serverName,
+          resume: filter.apply(s.resume),
+          next: filter.apply(s.next),
+          latest: [for (final (lib, items) in s.latest) (lib, filter.apply(items))],
+          history: s.history,
+          pool: filter.apply(s.pool),
+          seeds: [for (final (seed, similar) in s.seeds) (seed, filter.apply(similar))],
+          problem: s.problem,
+        ),
+    ],
+    hidden: feedback.hidden,
+    lovedGenres: feedback.lovedGenres,
+  );
 });
 
 /// Library count per server, as a cheap "is it reachable" check for Settings.
@@ -275,7 +303,7 @@ final genreItemsProvider = FutureProvider.autoDispose.family<List<MediaItem>, St
       (g) => servers[g.accountId]?.genreItems(g).catchError((Object _) => <MediaItem>[]) ?? Future.value(<MediaItem>[]),
     ),
   );
-  return mergeAcrossServers(lists.expand((l) => l));
+  return ref.watch(contentFilterProvider).apply(mergeAcrossServers(lists.expand((l) => l)));
 });
 
 final librariesProvider = FutureProvider<List<MediaLibrary>>((ref) async {
@@ -309,14 +337,15 @@ final similarProvider = FutureProvider.autoDispose.family<List<MediaItem>, Media
       return s == null ? Future.value(<MediaItem>[]) : s.similar(c, limit: 20).catchError((Object _) => <MediaItem>[]);
     }),
   );
-  return mergeAcrossServers(lists.expand((l) => l)).where((m) => m.matchKey != item.matchKey).toList();
+  final filter = ref.watch(contentFilterProvider);
+  return filter.apply(mergeAcrossServers(lists.expand((l) => l)).where((m) => m.matchKey != item.matchKey));
 });
 
 final searchProvider = FutureProvider.autoDispose.family<List<MediaItem>, String>((ref, query) async {
   if (query.trim().length < 2) return const [];
   final servers = ref.watch(serversProvider).values;
   final lists = await Future.wait(servers.map((s) => s.search(query.trim()).catchError((Object _) => <MediaItem>[])));
-  return mergeAcrossServers(lists.expand((l) => l));
+  return ref.watch(contentFilterProvider).apply(mergeAcrossServers(lists.expand((l) => l)));
 });
 
 /// Call after playback or marking played so rows and progress bars catch up.

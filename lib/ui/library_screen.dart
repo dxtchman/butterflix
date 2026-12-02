@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../core/models.dart';
+import '../core/profiles.dart';
 import '../core/state.dart';
 import '../theme/mediafy_theme.dart';
 import 'cards.dart';
@@ -58,7 +59,7 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
       ).libraryItems(library, start: _items.length, limit: _page, sort: _sort, unwatchedOnly: _unwatched);
       if (!mounted || generation != _generation) return;
       setState(() {
-        _items.addAll(page.items);
+        _items.addAll(ref.read(contentFilterProvider).apply(page.items));
         _total = page.items.isEmpty ? _items.length : page.total;
       });
     } catch (e) {

@@ -179,4 +179,58 @@ void main() {
     expect(find.text('Signal & Noise'), findsWidgets);
     expect(tester.takeException(), isNull);
   });
+
+  testWidgets('profiles: who is watching, own servers, kids filter', (tester) async {
+    final accounts = jsonEncode([
+      {
+        'kind': 'demo',
+        'serverId': 'home',
+        'serverName': 'Home server',
+        'baseUrl': '',
+        'userId': 'a',
+        'userName': 'andy',
+      },
+      {'kind': 'demo', 'serverId': 'kid', 'serverName': 'Kid server', 'baseUrl': '', 'userId': 'k', 'userName': 'kid'},
+    ]);
+    final profiles = jsonEncode([
+      {
+        'id': 'p1',
+        'name': 'Andy',
+        'color': 0,
+        'accountIds': ['demo:home:a'],
+      },
+      {
+        'id': 'p2',
+        'name': 'Sam',
+        'color': 2,
+        'kids': true,
+        'accountIds': ['demo:kid:k'],
+      },
+    ]);
+    await boot(
+      tester,
+      theme: 'glass',
+      size: const Size(1440, 900),
+      extra: {'accounts.v1': accounts, 'profiles.v1': profiles},
+    );
+    expect(find.text("Who's watching?"), findsOneWidget);
+    await tester.tap(find.text('Sam'));
+    await tester.pump(const Duration(milliseconds: 500));
+
+    await tester.tap(find.text('Library'));
+    for (var i = 0; i < 4; i++) {
+      await tester.pump(const Duration(milliseconds: 250));
+    }
+    expect(find.text('Movies'), findsOneWidget, reason: 'one server, so no server suffix');
+    expect(find.text('Paper Planets'), findsWidgets, reason: 'PG title visible');
+    expect(find.text('Neon Harbor'), findsNothing, reason: 'R title hidden on a kids profile');
+
+    // Switch to Andy from the avatar.
+    await tester.tap(find.byTooltip('Switch profile (Sam)'));
+    await tester.pump(const Duration(milliseconds: 500));
+    await tester.tap(find.text('Andy'));
+    await tester.pump(const Duration(milliseconds: 600));
+    expect(find.byTooltip('Switch profile (Andy)'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
 }

@@ -3,12 +3,14 @@ import 'dart:ui' show ImageFilter;
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../core/profiles.dart';
 import '../core/state.dart';
 import '../theme/mediafy_theme.dart';
 import 'common.dart';
 import 'genres_screen.dart';
 import 'home_screen.dart';
 import 'library_screen.dart';
+import 'profiles_screen.dart';
 import 'search_screen.dart';
 import 'settings_screen.dart';
 import 'sign_in_screen.dart';
@@ -50,7 +52,11 @@ class _AppShellState extends ConsumerState<AppShell> {
         child: CenteredMessage(icon: Icons.error_outline, title: "Couldn't read saved servers", body: '$e'),
       ),
       data: (list) {
-        if (list.isNotEmpty) return _shell(context);
+        if (list.isNotEmpty) {
+          final many = ref.watch(profilesProvider).length > 1;
+          if (many && !ref.watch(profileChosenProvider)) return const ProfilePickerScreen();
+          return _shell(context);
+        }
         return ref.watch(onboardedProvider) ? const SignInScreen(welcome: true) : const ThemePickerScreen();
       },
     );
@@ -105,6 +111,12 @@ class _AppShellState extends ConsumerState<AppShell> {
                 labelType: NavigationRailLabelType.all,
                 minWidth: 88,
                 leading: const Padding(padding: EdgeInsets.only(top: 12, bottom: 24), child: MediafyWordmark(size: 20)),
+                trailing: const Expanded(
+                  child: Align(
+                    alignment: Alignment.bottomCenter,
+                    child: Padding(padding: EdgeInsets.only(bottom: 20), child: _ProfileButton()),
+                  ),
+                ),
                 destinations: [
                   for (final d in _destinations)
                     NavigationRailDestination(icon: Icon(d.icon), selectedIcon: Icon(d.selected), label: Text(d.label)),
@@ -255,6 +267,8 @@ class _CinemaBar extends StatelessWidget {
               onPressed: () => onTap(4),
               icon: Icon(Icons.settings_rounded, color: tab == 4 ? look.text : look.textDim),
             ),
+            const SizedBox(width: 8),
+            const _ProfileButton(),
           ],
         ),
       ),
@@ -276,6 +290,7 @@ class _GlassBar extends StatelessWidget {
       alignment: Alignment.center,
       children: [
         const Positioned(left: 48, child: MediafyWordmark(size: 22)),
+        const Positioned(right: 48, child: _ProfileButton()),
         Frosted(
           radius: 999,
           opacity: 0.5,
@@ -311,6 +326,25 @@ class _GlassBar extends StatelessWidget {
           ),
         ),
       ],
+    );
+  }
+}
+
+/// The active profile's avatar; tap to switch people.
+class _ProfileButton extends ConsumerWidget {
+  const _ProfileButton();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final profile = ref.watch(activeProfileProvider);
+    return Tooltip(
+      message: 'Switch profile (${profile.name})',
+      child: Pressable(
+        radius: 10,
+        onTap: () =>
+            Navigator.of(context).push(MaterialPageRoute(builder: (_) => const ProfilePickerScreen(pushed: true))),
+        child: ProfileAvatar(profile: profile, size: 34),
+      ),
     );
   }
 }

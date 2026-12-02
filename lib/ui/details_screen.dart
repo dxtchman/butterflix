@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../core/models.dart';
+import '../core/profiles.dart';
 import '../core/state.dart';
 import '../theme/mediafy_theme.dart';
 import 'cards.dart';
@@ -276,6 +277,7 @@ class _Actions extends ConsumerWidget {
           SoftButton(label: 'From the start', icon: Icons.replay_rounded, onPressed: () => playItem(context, item)),
         ] else if (item.isPlayable)
           PlayButton(label: 'Play', onPressed: () => playItem(context, item)),
+        if (item.type == MediaType.movie || item.type == MediaType.series) _FeedbackButtons(item: item),
         if (item.isPlayable && item.alsoOn.isNotEmpty)
           SoftButton(
             label: 'On ${item.alsoOn.length + 1} servers',
@@ -726,6 +728,53 @@ class _MoreLikeThis extends ConsumerWidget {
     return MediaRow(
       row: HomeRow(title: 'More like this', items: items, shape: RowShape.poster),
       sidePadding: side,
+    );
+  }
+}
+
+/// "Love it" boosts this title's genres in For You; "Not for me" hides it
+/// from recommendations. Both belong to the active profile only.
+class _FeedbackButtons extends ConsumerWidget {
+  const _FeedbackButtons({required this.item});
+
+  final MediaItem item;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final feedback = ref.watch(tasteFeedbackProvider);
+    final notifier = ref.read(tasteFeedbackProvider.notifier);
+    final loved = feedback.loved.contains(item.matchKey);
+    final hidden = feedback.hidden.contains(item.matchKey);
+    void refresh() => ref.invalidate(homeProvider);
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        IconButton.filledTonal(
+          tooltip: loved ? 'Loved' : 'Love it',
+          isSelected: loved,
+          icon: Icon(loved ? Icons.favorite_rounded : Icons.favorite_border_rounded),
+          onPressed: () {
+            notifier.toggleLoved(item);
+            refresh();
+          },
+        ),
+        const SizedBox(width: 6),
+        IconButton.filledTonal(
+          tooltip: hidden ? 'Hidden from For You' : 'Not for me',
+          isSelected: hidden,
+          icon: Icon(hidden ? Icons.thumb_down_alt_rounded : Icons.thumb_down_alt_outlined),
+          onPressed: () {
+            notifier.toggleHidden(item);
+            refresh();
+            ScaffoldMessenger.of(context).showSnackBar(
+              SnackBar(
+                content: Text(hidden ? 'Back in your recommendations' : "Got it. It won't be recommended."),
+                duration: const Duration(seconds: 2),
+              ),
+            );
+          },
+        ),
+      ],
     );
   }
 }

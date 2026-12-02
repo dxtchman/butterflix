@@ -3,11 +3,13 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../core/models.dart';
 import '../core/playback_prefs.dart';
+import '../core/profiles.dart';
 import '../core/state.dart';
 import '../theme/mediafy_theme.dart';
 import '../theme/themes.dart';
 import 'common.dart';
 import 'sign_in_screen.dart';
+import 'profiles_screen.dart';
 import 'theme_picker.dart';
 
 class SettingsScreen extends ConsumerWidget {
@@ -26,6 +28,9 @@ class SettingsScreen extends ConsumerWidget {
       children: [
         Text('Settings', style: Theme.of(context).textTheme.headlineMedium),
         const SizedBox(height: 28),
+        const _Section('Profiles'),
+        const _ProfilesSection(),
+        const SizedBox(height: 36),
         const _Section('Theme'),
         Wrap(
           spacing: 16,
@@ -277,4 +282,67 @@ class _SettingRow extends StatelessWidget {
       ],
     ),
   );
+}
+
+class _ProfilesSection extends ConsumerWidget {
+  const _ProfilesSection();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final look = context.look;
+    final active = ref.watch(activeProfileProvider);
+    final saved = ref.watch(profilesProvider);
+    final list = saved.isEmpty ? [active] : saved;
+    return Wrap(
+      spacing: 16,
+      runSpacing: 16,
+      children: [
+        for (final p in list)
+          Pressable(
+            radius: look.cardRadius < 8 ? 6 : 16,
+            onTap: () => p.id == active.id
+                ? Navigator.of(context).push(MaterialPageRoute(builder: (_) => EditProfileScreen(profile: p)))
+                : ref.read(profileChosenProvider.notifier).choose(p.id),
+            child: Frosted(
+              radius: look.cardRadius < 8 ? 6 : 16,
+              child: Container(
+                width: 230,
+                padding: const EdgeInsets.all(14),
+                decoration: BoxDecoration(
+                  borderRadius: BorderRadius.circular(look.cardRadius < 8 ? 6 : 16),
+                  border: p.id == active.id
+                      ? Border.all(color: look.accentGradient?.colors.first ?? look.accent, width: 2)
+                      : null,
+                ),
+                child: Row(
+                  children: [
+                    ProfileAvatar(profile: p, size: 44),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(p.name, style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 16)),
+                          Text(
+                            p.id == active.id
+                                ? 'Watching now · tap to edit'
+                                : [if (p.kids) 'Kids', if (p.private) 'Private', 'Tap to switch'].join(' · '),
+                            style: TextStyle(color: look.textDim, fontSize: 12.5),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        OutlinedButton.icon(
+          icon: const Icon(Icons.person_add_alt_1_rounded),
+          label: const Text('Add profile'),
+          onPressed: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const EditProfileScreen())),
+        ),
+      ],
+    );
+  }
 }

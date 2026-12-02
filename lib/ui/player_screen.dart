@@ -18,6 +18,7 @@ import 'package:media_kit_video/media_kit_video.dart';
 import '../core/media_server.dart';
 import '../core/models.dart';
 import '../core/playback_prefs.dart';
+import '../core/profiles.dart';
 import '../core/state.dart';
 import '../theme/mediafy_theme.dart';
 import 'common.dart';
@@ -93,10 +94,15 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
 
   PlaybackPrefs get _prefs => ref.read(playbackPrefsProvider);
 
+  /// Read once: the final "stopped" report runs in dispose(), where ref is
+  /// off limits.
+  late final bool _private = ref.read(activeProfileProvider).private;
+
   @override
   void initState() {
     super.initState();
     _nightMode = _prefs.nightMode;
+    _private; // capture now, before dispose could need it
     if (_isMobile) {
       _fullscreen = true;
       defaultEnterNativeFullscreen();
@@ -231,6 +237,7 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
   }
 
   void _onCompleted() {
+    if (!mounted) return;
     if (_next != null && _prefs.autoplayNext && !_upNextDismissed) {
       _goNext(auto: true);
     } else {
@@ -516,6 +523,8 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
   void _report(PlaybackEvent event) {
     final server = _server, session = _session;
     if (server == null || session == null) return;
+    // Private profiles leave no trace on the servers.
+    if (_private) return;
     // Fire and forget: a slow server should never stall the player.
     // Until the resume seek lands, mpv reports 0:00; don't let that wipe the
     // server's resume point.
