@@ -1,0 +1,346 @@
+import 'package:flutter/foundation.dart';
+
+import 'media_server.dart';
+import 'models.dart';
+
+Map<String, String> plexHeaders(ClientInfo c, {String? token}) => {
+  'Accept': 'application/json',
+  'X-Plex-Product': ClientInfo.appName,
+  'X-Plex-Version': c.version,
+  'X-Plex-Client-Identifier': c.deviceId,
+  'X-Plex-Platform': c.platform,
+  'X-Plex-Device': c.platform,
+  'X-Plex-Device-Name': c.deviceName,
+  if (token != null && token.isNotEmpty) 'X-Plex-Token': token,
+};
+
+/// One Plex Media Server, reached at [ServerAccount.baseUrl] with that
+/// server's own access token.
+class PlexServer implements MediaServer {
+  PlexServer(this.account, this.client, [Api? api]) : _api = api ?? Api();
+
+  @override
+  final ServerAccount account;
+  final ClientInfo client;
+  final Api _api;
+
+  Map<String, String> get _headers => plexHeaders(client, token: account.token);
+
+  Uri _u(String path, [Map<String, Object?>? q]) => buildUri(account.baseUrl, path, q);
+
+  Future<Map> _container(String path, [Map<String, Object?>? q]) async {
+    final json = await _api.get(_u(path, q), headers: _headers);
+    return json is Map ? jMap(json, 'MediaContainer') : const {};
+  }
+
+  List<MediaItem> _items(Map container) => jList(container, 'Metadata').whereType<Map>().map(parseItem).toList();
+
+  @override
+  Future<List<MediaLibrary>> libraries() async {
+    final c = await _container('/library/sections');
+    final out = <MediaLibrary>[];
+    for (final d in jList(c, 'Directory').whereType<Map>()) {
+      final kind = switch (jStr(d, 'type')) {
+        'movie' => LibraryKind.movies,
+        'show' => LibraryKind.shows,
+        'artist' => LibraryKind.music,
+        _ => null,
+      };
+      if (kind == null) continue;
+      out.add(
+        MediaLibrary(
+          accountId: account.id,
+          id: jStr(d, 'key')!,
+          title: jStr(d, 'title') ?? 'Library',
+          kind: kind,
+          serverName: account.serverName,
+        ),
+      );
+    }
+    return out;
+  }
+
+  /// Plex's On Deck mixes partly watched items with the next episode of
+  /// shows in progress, so it covers both rows.
+  @override
+  Future<List<MediaItem>> continueWatching() async =>
+      _items(await _container('/library/onDeck', {'X-Plex-Container-Start': 0, 'X-Plex-Container-Size': 24}));
+
+  @override
+  Future<List<MediaItem>> nextUp() async => const [];
+
+  @override
+  Future<List<MediaItem>> latest(MediaLibrary library) async => _items(
+    await _container('/library/sections/${library.id}/recentlyAdded', {
+      'X-Plex-Container-Start': 0,
+      'X-Plex-Container-Size': 24,
+    }),
+  );
+
+  @override
+  Future<Paged<MediaItem>> libraryItems(
+    MediaLibrary library, {
+    int start = 0,
+    int limit = 60,
+    LibrarySort sort = LibrarySort.title,
+  }) async {
+    final c = await _container('/library/sections/${library.id}/all', {
+      'sort': switch (sort) {
+        LibrarySort.title => 'titleSort',
+        LibrarySort.added => 'addedAt:desc',
+        LibrarySort.year => 'year:desc',
+        LibrarySort.rating => 'audienceRating:desc',
+      },
+      if (library.kind == LibraryKind.music) 'type': 9, // albums rather than artists
+      'X-Plex-Container-Start': start,
+      'X-Plex-Container-Size': limit,
+    });
+    final items = _items(c);
+    return Paged(items, jInt(c, 'totalSize') ?? jInt(c, 'size') ?? items.length);
+  }
+
+  @override
+  Future<MediaItem> item(String id) async {
+    final items = _items(await _container('/library/metadata/$id'));
+    if (items.isEmpty) throw ApiException('Item not found on ${account.serverName}.');
+    return items.first;
+  }
+
+  @override
+  Future<List<MediaItem>> children(MediaItem parent) async =>
+      _items(await _container('/library/metadata/${parent.id}/children'));
+
+  @override
+  Future<List<MediaItem>> search(String query) async {
+    final c = await _container('/hubs/search', {'query': query, 'limit': 12});
+    final out = <MediaItem>[];
+    for (final hub in jList(c, 'Hub').whereType<Map>()) {
+      if (!const {'movie', 'show', 'episode', 'album', 'collection'}.contains(jStr(hub, 'type'))) continue;
+      out.addAll(jList(hub, 'Metadata').whereType<Map>().map(parseItem));
+    }
+    return out;
+  }
+
+  @override
+  Future<PlaybackSession> startPlayback(MediaItem item, {Duration start = Duration.zero}) async {
+    final c = await _container('/library/metadata/${item.id}');
+    final meta = jList(c, 'Metadata').whereType<Map>().firstOrNull;
+    final media = meta == null ? null : jList(meta, 'Media').whereType<Map>().firstOrNull;
+    final part = media == null ? null : jList(media, 'Part').whereType<Map>().firstOrNull;
+    final key = part == null ? null : jStr(part, 'key');
+    if (key == null) throw ApiException("Plex didn't return a playable file for this item.");
+    // Direct play of the original file; the token rides in the URL so it
+    // works on every platform, browsers included.
+    final url = _u(key, {'X-Plex-Token': account.token});
+    return PlaybackSession(
+      item: item,
+      url: url.toString(),
+      headers: _headers,
+      start: start,
+      sessionId: ClientInfo.newId(),
+    );
+  }
+
+  @override
+  Future<void> report(PlaybackSession s, PlaybackEvent event, Duration position) async {
+    final state = switch (event) {
+      PlaybackEvent.started || PlaybackEvent.progress => 'playing',
+      PlaybackEvent.paused => 'paused',
+      PlaybackEvent.stopped => 'stopped',
+    };
+    await _api.get(
+      _u('/:/timeline', {
+        'ratingKey': s.item.id,
+        'key': '/library/metadata/${s.item.id}',
+        'state': state,
+        'time': position.inMilliseconds,
+        'duration': s.item.runtime?.inMilliseconds,
+      }),
+      headers: {..._headers, 'X-Plex-Session-Identifier': s.sessionId},
+    );
+  }
+
+  @override
+  Future<void> setPlayed(MediaItem item, bool played) async {
+    await _api.get(
+      _u(played ? '/:/scrobble' : '/:/unscrobble', {'identifier': 'com.plexapp.plugins.library', 'key': item.id}),
+      headers: _headers,
+    );
+  }
+
+  String? _image(String? path, int width, int height) {
+    if (path == null || path.isEmpty) return null;
+    return _u('/photo/:/transcode', {
+      'width': width,
+      'height': height,
+      'minSize': 1,
+      'upscale': 1,
+      'url': path,
+      'X-Plex-Token': account.token,
+    }).toString();
+  }
+
+  @visibleForTesting
+  MediaItem parseItem(Map j) {
+    final type = switch (jStr(j, 'type')) {
+      'movie' => MediaType.movie,
+      'show' => MediaType.series,
+      'season' => MediaType.season,
+      'episode' => MediaType.episode,
+      'collection' => MediaType.collection,
+      'artist' => MediaType.artist,
+      'album' => MediaType.album,
+      'track' => MediaType.track,
+      'clip' => MediaType.video,
+      'playlist' => MediaType.playlist,
+      _ => MediaType.other,
+    };
+    final leafs = jInt(j, 'leafCount');
+    final viewedLeafs = jInt(j, 'viewedLeafCount') ?? 0;
+    final logoPath = jList(
+      j,
+      'Image',
+    ).whereType<Map>().where((i) => i['type'] == 'clearLogo').map((i) => jStr(i, 'url')).firstOrNull;
+    final isEpisode = type == MediaType.episode;
+    final square = type == MediaType.album || type == MediaType.track || type == MediaType.artist;
+    final posterPath = isEpisode ? (jStr(j, 'grandparentThumb') ?? jStr(j, 'thumb')) : jStr(j, 'thumb');
+    final artPath = jStr(j, 'art') ?? jStr(j, 'grandparentArt') ?? jStr(j, 'parentArt');
+    final seconds = jInt(j, 'lastViewedAt');
+    final addedAt = jInt(j, 'addedAt');
+
+    return MediaItem(
+      accountId: account.id,
+      id: jStr(j, 'ratingKey') ?? '',
+      type: type,
+      title: jStr(j, 'title') ?? '',
+      overview: jStr(j, 'summary'),
+      year: jInt(j, 'year'),
+      runtime: jInt(j, 'duration') == null ? null : Duration(milliseconds: jInt(j, 'duration')!),
+      communityRating: jDouble(j, 'audienceRating') ?? jDouble(j, 'rating'),
+      officialRating: jStr(j, 'contentRating'),
+      posterUrl: _image(posterPath, 480, square ? 480 : 720),
+      thumbUrl: isEpisode ? _image(jStr(j, 'thumb'), 640, 360) : null,
+      backdropUrl: _image(artPath, 1920, 1080),
+      logoUrl: _image(logoPath, 800, 310),
+      resumePosition: Duration(milliseconds: jInt(j, 'viewOffset') ?? 0),
+      played: leafs != null ? (leafs > 0 && viewedLeafs >= leafs) : (jInt(j, 'viewCount') ?? 0) > 0,
+      unplayedCount: leafs == null ? null : leafs - viewedLeafs,
+      lastPlayed: seconds == null ? null : DateTime.fromMillisecondsSinceEpoch(seconds * 1000),
+      added: addedAt == null ? null : DateTime.fromMillisecondsSinceEpoch(addedAt * 1000),
+      seriesId: isEpisode
+          ? jStr(j, 'grandparentRatingKey')
+          : (type == MediaType.season ? jStr(j, 'parentRatingKey') : null),
+      seriesTitle: isEpisode ? jStr(j, 'grandparentTitle') : (type == MediaType.season ? jStr(j, 'parentTitle') : null),
+      seasonId: isEpisode ? jStr(j, 'parentRatingKey') : null,
+      seasonNumber: isEpisode ? jInt(j, 'parentIndex') : (type == MediaType.season ? jInt(j, 'index') : null),
+      episodeNumber: isEpisode ? jInt(j, 'index') : null,
+      genres: jList(j, 'Genre').whereType<Map>().map((g) => jStr(g, 'tag') ?? '').where((g) => g.isNotEmpty).toList(),
+    );
+  }
+}
+
+// ------------------------------------------------------------------ sign-in
+
+class PlexPin {
+  const PlexPin(this.id, this.code);
+
+  final int id;
+  final String code;
+}
+
+class PlexServerChoice {
+  const PlexServerChoice({
+    required this.name,
+    required this.clientIdentifier,
+    required this.accessToken,
+    required this.owned,
+    required this.connections,
+  });
+
+  final String name;
+  final String clientIdentifier;
+  final String accessToken;
+  final bool owned;
+
+  /// (uri, local, relay)
+  final List<({String uri, bool local, bool relay})> connections;
+}
+
+/// plex.tv PIN sign-in: Mediafy shows a code, the user approves it at
+/// plex.tv in their browser, and Mediafy never sees their password.
+class PlexAuth {
+  PlexAuth(this.client, [Api? api]) : _api = api ?? Api();
+
+  final ClientInfo client;
+  final Api _api;
+
+  static const _plexTv = 'https://plex.tv';
+
+  Future<PlexPin> createPin() async {
+    final json = await _api.post(Uri.parse('$_plexTv/api/v2/pins?strong=true'), headers: plexHeaders(client)) as Map;
+    return PlexPin(jInt(json, 'id')!, jStr(json, 'code')!);
+  }
+
+  Uri authPage(PlexPin pin) => Uri.parse(
+    'https://app.plex.tv/auth#?clientID=${Uri.encodeComponent(client.deviceId)}'
+    '&code=${Uri.encodeComponent(pin.code)}'
+    '&context%5Bdevice%5D%5Bproduct%5D=${ClientInfo.appName}',
+  );
+
+  /// The user's plex.tv token once they approve, otherwise null.
+  Future<String?> checkPin(PlexPin pin) async {
+    final json = await _api.get(Uri.parse('$_plexTv/api/v2/pins/${pin.id}'), headers: plexHeaders(client)) as Map;
+    final token = jStr(json, 'authToken');
+    return token == null || token.isEmpty ? null : token;
+  }
+
+  Future<String> userName(String token) async {
+    final json = await _api.get(Uri.parse('$_plexTv/api/v2/user'), headers: plexHeaders(client, token: token)) as Map;
+    return jStr(json, 'username') ?? jStr(json, 'title') ?? 'Plex user';
+  }
+
+  Future<List<PlexServerChoice>> servers(String token) async {
+    final json = await _api.get(
+      Uri.parse('$_plexTv/api/v2/resources?includeHttps=1&includeRelay=1'),
+      headers: plexHeaders(client, token: token),
+    );
+    final out = <PlexServerChoice>[];
+    for (final r in (json is List ? json : const []).whereType<Map>()) {
+      if (!(jStr(r, 'provides') ?? '').split(',').contains('server')) continue;
+      out.add(
+        PlexServerChoice(
+          name: jStr(r, 'name') ?? 'Plex server',
+          clientIdentifier: jStr(r, 'clientIdentifier') ?? '',
+          accessToken: jStr(r, 'accessToken') ?? token,
+          owned: r['owned'] == true,
+          connections: [
+            for (final c in jList(r, 'connections').whereType<Map>())
+              if (jStr(c, 'uri') != null) (uri: jStr(c, 'uri')!, local: c['local'] == true, relay: c['relay'] == true),
+          ],
+        ),
+      );
+    }
+    return out;
+  }
+
+  /// Tries the server's addresses (home network first, Plex relay last)
+  /// and returns the first that answers.
+  Future<String?> reachableUrl(PlexServerChoice server) async {
+    final ordered = [...server.connections]..sort((a, b) => _rank(a).compareTo(_rank(b)));
+    for (final c in ordered) {
+      try {
+        await _api.get(
+          Uri.parse('${c.uri}/identity'),
+          headers: plexHeaders(client, token: server.accessToken),
+          timeout: const Duration(seconds: 4),
+        );
+        return c.uri;
+      } on ApiException {
+        continue;
+      }
+    }
+    return null;
+  }
+
+  static int _rank(({String uri, bool local, bool relay}) c) => c.relay ? 2 : (c.local ? 0 : 1);
+}

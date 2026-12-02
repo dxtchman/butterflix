@@ -1,0 +1,70 @@
+# Mediafy
+
+One app for your **Plex**, **Jellyfin** and **Emby** servers, on Windows, macOS, Linux, iPhone/iPad and Android
+(plus the web). Working name.
+
+- **Three themes:** Cinema (black, bold, full-bleed), Glass (frosted, rounded, calm) and Wave (Jellywave's
+  purple-to-blue gradients). Each theme has its own hero, navigation, cards and hover behaviour, not just
+  different colours. Switch in Settings.
+- **One player everywhere:** playback goes through libmpv ([media_kit](https://pub.dev/packages/media_kit)) on
+  every platform. MKV, HEVC, HDR and ASS/PGS subtitles play the same on an iPhone as on a PC, and the server
+  sends the original file (direct play) instead of transcoding it.
+- **Several servers at once:** Continue watching and Next up are merged across servers, and search covers all of them.
+
+## Layout
+
+```
+lib/
+  core/          server-neutral model + one backend per server type
+    models.dart        MediaItem, MediaLibrary, ServerAccount, PlaybackSession
+    media_server.dart  the MediaServer interface + HTTP/JSON helpers
+    jellyfin.dart      Jellyfin and Emby (shared API, different routes/headers) + sign-in
+    plex.dart          Plex Media Server + plex.tv PIN sign-in
+    demo.dart          offline demo library for trying the themes
+    state.dart         Riverpod providers: accounts (tokens in the OS keyring), home, search…
+  theme/
+    mediafy_theme.dart MediafyLook: everything a theme controls
+    themes.dart        Cinema, Glass, Wave + ThemeData
+  ui/              screens (shell, home, hero, library, details, player, search, settings, sign-in)
+test/              backend parsing/route tests + widget tests for every theme on phone and desktop
+```
+
+Adding a fourth server type means implementing `MediaServer`. Adding a theme means adding a `MediafyLook`.
+
+## Server notes
+
+- **Jellyfin 10.9+** uses `/Items?userId=`, `/UserViews` and `/UserItems/Resume` with an `Authorization: MediaBrowser …`
+  header (works on servers with legacy authorization turned off). Quick Connect sign-in is supported.
+- **Emby** uses the `/Users/{id}/…` routes with `X-Emby-Authorization` / `X-Emby-Token`; the `/emby` prefix is
+  detected at sign-in.
+- **Plex** signs in through plex.tv in the browser (the app never sees the password), lists the account's servers
+  and picks the first address that answers (home network first, Plex relay last).
+
+## Building
+
+Flutter 3.50+ (`~/development/flutter/bin` on the dev PC).
+
+```bash
+flutter pub get
+flutter test
+flutter run -d linux          # or: windows, macos, chrome, <android device>, <iphone>
+```
+
+| Platform | Builds on | Notes |
+|---|---|---|
+| Linux | Linux | needs `mpv-devel` (libmpv) and `libsecret-devel`: `sudo dnf install mpv-devel libsecret-devel` |
+| Android | Linux / macOS / Windows | `flutter build apk` |
+| Web | anywhere | `flutter build web` (browser codecs only, no libmpv) |
+| Windows | Windows | libmpv is bundled automatically |
+| macOS, iOS | a Mac with Xcode | libmpv is bundled automatically; iPhone installs need an Apple Developer account |
+
+`.github/workflows/build.yml` builds every platform on GitHub's runners (macOS runners for Apple targets), so
+Windows/macOS/iOS builds don't need local machines.
+
+## Known gaps (next milestones)
+
+- Transcoding fallback when a file can't be direct-played (e.g. some Dolby Vision profiles)
+- Disk image cache, offline downloads
+- Music player (designed in already: albums/tracks are part of the model)
+- Android TV / Google TV focus navigation polish
+- Cast, collections and person pages, trailers, "My list"

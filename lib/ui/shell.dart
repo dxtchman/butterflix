@@ -1,0 +1,310 @@
+import 'dart:ui' show ImageFilter;
+
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import '../core/state.dart';
+import '../theme/mediafy_theme.dart';
+import 'common.dart';
+import 'home_screen.dart';
+import 'library_screen.dart';
+import 'search_screen.dart';
+import 'settings_screen.dart';
+import 'sign_in_screen.dart';
+
+const _destinations = [
+  (icon: Icons.home_outlined, selected: Icons.home_rounded, label: 'Home'),
+  (icon: Icons.video_library_outlined, selected: Icons.video_library_rounded, label: 'Library'),
+  (icon: Icons.search_rounded, selected: Icons.search_rounded, label: 'Search'),
+  (icon: Icons.settings_outlined, selected: Icons.settings_rounded, label: 'Settings'),
+];
+
+/// Picks the welcome screen or the main app, and lays out navigation the
+/// way the theme wants: Cinema a top bar, Glass a floating pill, Wave a
+/// side rail. Phones get a bottom bar in every theme.
+class AppShell extends ConsumerStatefulWidget {
+  const AppShell({super.key});
+
+  @override
+  ConsumerState<AppShell> createState() => _AppShellState();
+}
+
+class _AppShellState extends ConsumerState<AppShell> {
+  int _tab = 0;
+
+  /// True once the current page has scrolled away from the top, so the
+  /// overlay bars can gain a solid / frosted backing.
+  bool _scrolled = false;
+
+  static const _pages = [HomeScreen(), LibraryScreen(), SearchScreen(), SettingsScreen()];
+
+  @override
+  Widget build(BuildContext context) {
+    final accounts = ref.watch(accountsProvider);
+    return accounts.when(
+      loading: () => const LookBackground(child: Center(child: CircularProgressIndicator())),
+      error: (e, _) => LookBackground(
+        child: CenteredMessage(icon: Icons.error_outline, title: "Couldn't read saved servers", body: '$e'),
+      ),
+      data: (list) => list.isEmpty ? const SignInScreen(welcome: true) : _shell(context),
+    );
+  }
+
+  void _go(int i) => setState(() {
+    _tab = i;
+    _scrolled = false;
+  });
+
+  bool _onScroll(ScrollUpdateNotification n) {
+    if (n.depth == 0 && n.metrics.axis == Axis.vertical) {
+      final scrolled = n.metrics.pixels > 24;
+      if (scrolled != _scrolled) setState(() => _scrolled = scrolled);
+    }
+    return false;
+  }
+
+  Widget _shell(BuildContext context) {
+    final look = context.look;
+    final body = NotificationListener<ScrollUpdateNotification>(
+      onNotification: _onScroll,
+      child: IndexedStack(index: _tab, children: _pages),
+    );
+
+    if (!context.isWide) {
+      return Scaffold(
+        backgroundColor: Colors.transparent,
+        extendBody: look.glass,
+        body: LookBackground(child: body),
+        bottomNavigationBar: NavigationBar(
+          selectedIndex: _tab,
+          onDestinationSelected: _go,
+          labelBehavior: NavigationDestinationLabelBehavior.alwaysShow,
+          destinations: [
+            for (final d in _destinations)
+              NavigationDestination(icon: Icon(d.icon), selectedIcon: Icon(d.selected), label: d.label),
+          ],
+        ),
+      );
+    }
+
+    return Scaffold(
+      backgroundColor: Colors.transparent,
+      body: LookBackground(
+        child: switch (look.nav) {
+          NavStyle.rail => Row(
+            children: [
+              NavigationRail(
+                selectedIndex: _tab,
+                onDestinationSelected: _go,
+                labelType: NavigationRailLabelType.all,
+                minWidth: 88,
+                leading: const Padding(padding: EdgeInsets.only(top: 12, bottom: 24), child: MediafyWordmark(size: 20)),
+                destinations: [
+                  for (final d in _destinations)
+                    NavigationRailDestination(icon: Icon(d.icon), selectedIcon: Icon(d.selected), label: Text(d.label)),
+                ],
+              ),
+              Expanded(child: body),
+            ],
+          ),
+          NavStyle.topBar => _overlayBar(
+            context,
+            body,
+            height: 68,
+            bar: _CinemaBar(tab: _tab, onTap: _go, scrolled: _scrolled),
+          ),
+          NavStyle.pillBar => _overlayBar(
+            context,
+            body,
+            height: 84,
+            bar: _GlassBar(tab: _tab, onTap: _go, scrolled: _scrolled),
+          ),
+        },
+      ),
+    );
+  }
+
+  /// Content runs underneath the bar (so heroes can go edge to edge);
+  /// pages see the bar as extra top padding.
+  Widget _overlayBar(BuildContext context, Widget body, {required double height, required Widget bar}) {
+    final mq = MediaQuery.of(context);
+    return Stack(
+      children: [
+        MediaQuery(
+          data: mq.copyWith(padding: mq.padding.copyWith(top: mq.padding.top + height)),
+          child: body,
+        ),
+        Positioned(
+          left: 0,
+          right: 0,
+          top: 0,
+          child: bar is _GlassBar
+              ? _GlassBacking(show: _scrolled, height: mq.padding.top + height, child: _barBox(height, bar))
+              : _CinemaBacking(show: _scrolled, child: _barBox(height, bar)),
+        ),
+      ],
+    );
+  }
+}
+
+Widget _barBox(double height, Widget bar) => SafeArea(
+  bottom: false,
+  child: SizedBox(height: height, child: bar),
+);
+
+/// Cinema: the bar fades from a gradient to solid black once you scroll.
+class _CinemaBacking extends StatelessWidget {
+  const _CinemaBacking({required this.show, required this.child});
+
+  final bool show;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => AnimatedContainer(
+    duration: const Duration(milliseconds: 250),
+    color: show ? context.look.background : context.look.background.withValues(alpha: 0),
+    child: child,
+  );
+}
+
+/// Glass: a full-width frosted strip appears behind the pill once you
+/// scroll, so content blurs underneath instead of colliding with it.
+class _GlassBacking extends StatelessWidget {
+  const _GlassBacking({required this.show, required this.height, required this.child});
+
+  final bool show;
+  final double height;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    final look = context.look;
+    return Stack(
+      children: [
+        Positioned.fill(
+          child: AnimatedOpacity(
+            opacity: show ? 1 : 0,
+            duration: const Duration(milliseconds: 250),
+            child: ClipRect(
+              child: BackdropFilter(
+                filter: ImageFilter.blur(sigmaX: 30, sigmaY: 30),
+                child: ColoredBox(color: look.background.withValues(alpha: 0.55)),
+              ),
+            ),
+          ),
+        ),
+        child,
+      ],
+    );
+  }
+}
+
+class _CinemaBar extends StatelessWidget {
+  const _CinemaBar({required this.tab, required this.onTap, required this.scrolled});
+
+  final int tab;
+  final ValueChanged<int> onTap;
+  final bool scrolled;
+
+  @override
+  Widget build(BuildContext context) {
+    final look = context.look;
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        gradient: LinearGradient(
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
+          colors: [
+            Colors.black.withValues(alpha: scrolled ? 0 : 0.85),
+            Colors.transparent,
+          ],
+        ),
+      ),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 48),
+        child: Row(
+          children: [
+            const MediafyWordmark(size: 26),
+            const SizedBox(width: 40),
+            for (var i = 0; i < 2; i++)
+              TextButton(
+                onPressed: () => onTap(i),
+                child: Text(
+                  _destinations[i].label,
+                  style: TextStyle(
+                    color: i == tab ? look.text : look.textDim,
+                    fontWeight: i == tab ? FontWeight.w700 : FontWeight.w500,
+                    fontSize: 15,
+                  ),
+                ),
+              ),
+            const Spacer(),
+            IconButton(
+              tooltip: 'Search',
+              onPressed: () => onTap(2),
+              icon: Icon(Icons.search_rounded, color: tab == 2 ? look.text : look.textDim),
+            ),
+            IconButton(
+              tooltip: 'Settings',
+              onPressed: () => onTap(3),
+              icon: Icon(Icons.settings_rounded, color: tab == 3 ? look.text : look.textDim),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _GlassBar extends StatelessWidget {
+  const _GlassBar({required this.tab, required this.onTap, required this.scrolled});
+
+  final int tab;
+  final ValueChanged<int> onTap;
+  final bool scrolled;
+
+  @override
+  Widget build(BuildContext context) {
+    final look = context.look;
+    return Stack(
+      alignment: Alignment.center,
+      children: [
+        const Positioned(left: 48, child: MediafyWordmark(size: 22)),
+        Frosted(
+          radius: 999,
+          opacity: 0.5,
+          child: Padding(
+            padding: const EdgeInsets.all(5),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                for (var i = 0; i < _destinations.length; i++)
+                  GestureDetector(
+                    onTap: () => onTap(i),
+                    child: MouseRegion(
+                      cursor: SystemMouseCursors.click,
+                      child: AnimatedContainer(
+                        duration: const Duration(milliseconds: 220),
+                        padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 10),
+                        decoration: BoxDecoration(
+                          color: i == tab ? Colors.white.withValues(alpha: 0.92) : Colors.transparent,
+                          borderRadius: BorderRadius.circular(999),
+                        ),
+                        child: Text(
+                          _destinations[i].label,
+                          style: TextStyle(
+                            color: i == tab ? const Color(0xFF111111) : look.text,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+}
