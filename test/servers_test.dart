@@ -260,6 +260,103 @@ void main() {
       expect(session.url, 'https://plex:32400/library/parts/9/file.mkv?X-Plex-Token=tok');
     });
   });
+  group('skip markers', () {
+    http.Response json(Object body) =>
+        http.Response(jsonEncode(body), 200, headers: {'content-type': 'application/json'});
+    const ep = MediaItem(
+      accountId: 'a',
+      id: 'ep1',
+      type: MediaType.episode,
+      title: 'Pilot',
+      seriesId: 'show1',
+      runtime: Duration(minutes: 42),
+    );
+
+    test('Jellyfin media segments (Intro Skipper) map to intro / recap / credits', () async {
+      final mock = MockClient((req) async {
+        expect(req.url.path, '/MediaSegments/ep1');
+        return json({
+          'Items': [
+            {'Type': 'Recap', 'StartTicks': 0, 'EndTicks': 450000000},
+            {'Type': 'Intro', 'StartTicks': 600000000, 'EndTicks': 900000000},
+            {'Type': 'Outro', 'StartTicks': 24000000000, 'EndTicks': 25200000000},
+          ],
+        });
+      });
+      final s = EmbyFamilyServer(account(ServerKind.jellyfin, 'http://jf'), client, Api(mock));
+      final segs = await s.segments(ep);
+      expect(segs.map((x) => x.kind), [SegmentKind.recap, SegmentKind.intro, SegmentKind.credits]);
+      expect(segs[1].start, const Duration(seconds: 60));
+      expect(segs[1].end, const Duration(seconds: 90));
+    });
+
+    test('Emby chapter markers become segments', () async {
+      final mock = MockClient(
+        (req) async => json({
+          'Chapters': [
+            {'StartPositionTicks': 0, 'Name': 'Chapter 1', 'MarkerType': 'Chapter'},
+            {'StartPositionTicks': 300000000, 'MarkerType': 'IntroStart'},
+            {'StartPositionTicks': 900000000, 'MarkerType': 'IntroEnd'},
+            {'StartPositionTicks': 24000000000, 'MarkerType': 'CreditsStart'},
+          ],
+        }),
+      );
+      final s = EmbyFamilyServer(account(ServerKind.emby, 'http://emby/emby'), client, Api(mock));
+      final segs = await s.segments(ep);
+      expect(segs.first.kind, SegmentKind.intro);
+      expect(segs.first.start, const Duration(seconds: 30));
+      expect(segs.last.kind, SegmentKind.credits);
+      expect(segs.last.end, const Duration(minutes: 42));
+    });
+
+    test('Plex markers map across, in milliseconds', () async {
+      final mock = MockClient((req) async {
+        expect(req.url.queryParameters['includeMarkers'], '1');
+        return json({
+          'MediaContainer': {
+            'Metadata': [
+              {
+                'ratingKey': 'ep1',
+                'type': 'episode',
+                'Marker': [
+                  {'type': 'intro', 'startTimeOffset': 61000, 'endTimeOffset': 92000},
+                  {'type': 'credits', 'startTimeOffset': 2400000, 'endTimeOffset': 2520000},
+                ],
+              },
+            ],
+          },
+        });
+      });
+      final s = PlexServer(account(ServerKind.plex, 'https://plex'), client, Api(mock));
+      final segs = await s.segments(ep);
+      expect(segs.map((x) => x.toString()), ['intro 61-92s', 'credits 2400-2520s']);
+    });
+
+    test('chapter names are a last resort', () {
+      final segs = segmentsFromChapters([
+        ('Previously on', Duration.zero),
+        ('Opening', const Duration(seconds: 40)),
+        ('Part 1', const Duration(seconds: 100)),
+        ('End Credits', const Duration(minutes: 40)),
+      ], const Duration(minutes: 42));
+      expect(segs.map((s) => s.kind), [SegmentKind.recap, SegmentKind.intro, SegmentKind.credits]);
+      expect(segs[1].end, const Duration(seconds: 100));
+    });
+
+    test('Jellyfin next episode comes from startItemId', () async {
+      final mock = MockClient((req) async {
+        expect(req.url.queryParameters['startItemId'], 'ep1');
+        return json({
+          'Items': [
+            {'Id': 'ep1', 'Type': 'Episode', 'Name': 'Pilot'},
+            {'Id': 'ep2', 'Type': 'Episode', 'Name': 'Second'},
+          ],
+        });
+      });
+      final s = EmbyFamilyServer(account(ServerKind.jellyfin, 'http://jf'), client, Api(mock));
+      expect((await s.nextEpisode(ep))?.id, 'ep2');
+    });
+  });
 }
 
 class SocketLikeError implements Exception {

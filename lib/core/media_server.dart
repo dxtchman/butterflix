@@ -41,6 +41,12 @@ abstract class MediaServer {
   /// Unwatched movies and shows, best rated first. The For You candidate pool.
   Future<List<MediaItem>> unwatched({int limit = 200});
 
+  /// Intro / recap / credits markers for a video, if the server has any.
+  Future<List<MediaSegment>> segments(MediaItem item);
+
+  /// The episode after this one (next season included), or null.
+  Future<MediaItem?> nextEpisode(MediaItem episode);
+
   /// Genres used by movies and shows.
   Future<List<GenreRef>> genres();
 

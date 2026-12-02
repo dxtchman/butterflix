@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../core/models.dart';
+import '../core/playback_prefs.dart';
 import '../core/state.dart';
 import '../theme/mediafy_theme.dart';
 import '../theme/themes.dart';
@@ -38,6 +39,9 @@ class SettingsScreen extends ConsumerWidget {
               ),
           ],
         ),
+        const SizedBox(height: 36),
+        const _Section('Playback'),
+        const _PlaybackSettings(),
         const SizedBox(height: 36),
         const _Section('Servers'),
         for (final a in accounts)
@@ -150,4 +154,127 @@ class _ServerStatus extends ConsumerWidget {
       ],
     );
   }
+}
+
+class _PlaybackSettings extends ConsumerWidget {
+  const _PlaybackSettings();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final look = context.look;
+    final prefs = ref.watch(playbackPrefsProvider);
+    final notifier = ref.read(playbackPrefsProvider.notifier);
+    Widget skipRow(SegmentKind kind, String label) => _SettingRow(
+      label: label,
+      child: SegmentedButton<SkipMode>(
+        showSelectedIcon: false,
+        segments: const [
+          ButtonSegment(value: SkipMode.off, label: Text('Off')),
+          ButtonSegment(value: SkipMode.button, label: Text('Button')),
+          ButtonSegment(value: SkipMode.auto, label: Text('Auto')),
+        ],
+        selected: {prefs.skipFor(kind)},
+        onSelectionChanged: (s) => notifier.update((p) => p.copyWith(skip: {...p.skip, kind: s.first})),
+      ),
+    );
+    DropdownButton<String> language(String value, ValueChanged<String> onChanged, {bool allowDefault = true}) =>
+        DropdownButton<String>(
+          value: kLanguages.containsKey(value) ? value : '',
+          underline: const SizedBox.shrink(),
+          items: [
+            for (final e in kLanguages.entries)
+              if (allowDefault || e.key.isNotEmpty) DropdownMenuItem(value: e.key, child: Text(e.value)),
+          ],
+          onChanged: (v) => v == null ? null : onChanged(v),
+        );
+    return Frosted(
+      radius: look.cardRadius < 8 ? 6 : 16,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+        child: Column(
+          children: [
+            skipRow(SegmentKind.intro, 'Intros'),
+            skipRow(SegmentKind.recap, 'Recaps'),
+            skipRow(SegmentKind.credits, 'Credits'),
+            skipRow(SegmentKind.preview, 'Previews'),
+            SwitchListTile(
+              contentPadding: EdgeInsets.zero,
+              title: const Text('Play the next episode automatically'),
+              subtitle: const Text('Counts down from 10 at the credits; asks "Still watching?" after three'),
+              value: prefs.autoplayNext,
+              onChanged: (v) => notifier.update((p) => p.copyWith(autoplayNext: v)),
+            ),
+            _SettingRow(
+              label: 'Audio language',
+              child: language(prefs.audioLanguage, (v) => notifier.update((p) => p.copyWith(audioLanguage: v))),
+            ),
+            _SettingRow(
+              label: 'Subtitles',
+              child: DropdownButton<SubtitleMode>(
+                value: prefs.subtitleMode,
+                underline: const SizedBox.shrink(),
+                items: [for (final m in SubtitleMode.values) DropdownMenuItem(value: m, child: Text(m.label))],
+                onChanged: (v) => v == null ? null : notifier.update((p) => p.copyWith(subtitleMode: v)),
+              ),
+            ),
+            if (prefs.subtitleMode != SubtitleMode.off)
+              _SettingRow(
+                label: 'Subtitle language',
+                child: language(
+                  prefs.subtitleLanguage,
+                  (v) => notifier.update((p) => p.copyWith(subtitleLanguage: v)),
+                  allowDefault: false,
+                ),
+              ),
+            SwitchListTile(
+              contentPadding: EdgeInsets.zero,
+              title: const Text('Night mode by default'),
+              subtitle: const Text('Evens out loud action and quiet dialogue (toggle it in the player too)'),
+              value: prefs.nightMode,
+              onChanged: (v) => notifier.update((p) => p.copyWith(nightMode: v)),
+            ),
+            SwitchListTile(
+              contentPadding: EdgeInsets.zero,
+              title: const Text('Save data on mobile networks'),
+              subtitle: const Text('Prefer smaller versions of a title when not on Wi-Fi'),
+              value: prefs.dataSaver,
+              onChanged: (v) => notifier.update((p) => p.copyWith(dataSaver: v)),
+            ),
+            Padding(
+              padding: const EdgeInsets.only(top: 4, bottom: 8),
+              child: Text(
+                'Audio and subtitle tracks you pick in the player are remembered per show.',
+                style: TextStyle(color: look.textDim, fontSize: 12.5),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _SettingRow extends StatelessWidget {
+  const _SettingRow({required this.label, required this.child});
+
+  final String label;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.symmetric(vertical: 6),
+    child: Wrap(
+      alignment: WrapAlignment.spaceBetween,
+      crossAxisAlignment: WrapCrossAlignment.center,
+      spacing: 16,
+      runSpacing: 6,
+      children: [
+        SizedBox(
+          width: 160,
+          child: Text(label, style: const TextStyle(fontWeight: FontWeight.w600)),
+        ),
+        child,
+      ],
+    ),
+  );
 }

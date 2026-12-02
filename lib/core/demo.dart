@@ -445,6 +445,25 @@ class DemoServer implements MediaServer {
   }
 
   @override
+  Future<List<MediaSegment>> segments(MediaItem item) async => item.type == MediaType.episode
+      ? [
+          const MediaSegment(SegmentKind.recap, Duration.zero, Duration(seconds: 45)),
+          const MediaSegment(SegmentKind.intro, Duration(seconds: 60), Duration(seconds: 90)),
+          if (item.runtime != null)
+            MediaSegment(SegmentKind.credits, item.runtime! - const Duration(minutes: 1), item.runtime!),
+        ]
+      : const [];
+
+  @override
+  Future<MediaItem?> nextEpisode(MediaItem episode) async {
+    final show = _allShows.where((s) => s.id == episode.seriesId).firstOrNull;
+    if (show == null) return null;
+    final all = [for (final season in _seasons(show)) ..._episodes(season)];
+    final i = all.indexWhere((e) => e.id == episode.id);
+    return i >= 0 && i + 1 < all.length ? all[i + 1] : null;
+  }
+
+  @override
   Future<List<GenreRef>> genres() async {
     final names = {
       for (final m in [..._allMovies, ..._allShows]) ...m.genres,

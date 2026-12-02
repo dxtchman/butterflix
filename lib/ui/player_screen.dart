@@ -4,9 +4,11 @@ import 'dart:async';
 // Material library, which is a separate copy from package:material_ui. The
 // player gives them that library's Theme and Material (as `fm`), and the
 // buttons Mediafy adds to the controls are fm widgets too, so they work in
-// media_kit's fullscreen route as well. Everything else uses material_ui.
+// media_kit's own widgets. Everything else uses material_ui.
 // ignore: deprecated_member_use
 import 'package:flutter/material.dart' as fm;
+import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:media_kit/media_kit.dart';
@@ -14,6 +16,7 @@ import 'package:media_kit_video/media_kit_video.dart';
 
 import '../core/media_server.dart';
 import '../core/models.dart';
+import '../core/playback_prefs.dart';
 import '../core/state.dart';
 import '../theme/mediafy_theme.dart';
 import 'common.dart';
@@ -33,13 +36,24 @@ Future<void> playItem(BuildContext context, MediaItem item, {Duration start = Du
     ..invalidate(childrenProvider);
 }
 
+bool get _isMobile =>
+    !kIsWeb && (defaultTargetPlatform == TargetPlatform.android || defaultTargetPlatform == TargetPlatform.iOS);
+
 /// Full-screen playback through libmpv (media_kit) on every platform, so
 /// MKV, HEVC, HDR and ASS/PGS subtitles play the same on a phone as on a PC.
+///
+/// On top of media_kit's controls: skip buttons for intros, recaps and
+/// credits (or automatic skipping), an Up Next countdown, "Still watching?"
+/// after a run of autoplayed episodes, preferred / remembered audio and
+/// subtitle tracks, night mode and playback speed.
 class PlayerScreen extends ConsumerStatefulWidget {
-  const PlayerScreen({super.key, required this.item, this.start = Duration.zero});
+  const PlayerScreen({super.key, required this.item, this.start = Duration.zero, this.chain = 0});
 
   final MediaItem item;
   final Duration start;
+
+  /// Episodes autoplayed in a row before this one, for "Still watching?".
+  final int chain;
 
   @override
   ConsumerState<PlayerScreen> createState() => _PlayerScreenState();
@@ -57,9 +71,31 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
   bool _stopped = false;
   bool _wasPlaying = false;
 
+  List<MediaSegment> _segments = const [];
+  MediaItem? _next;
+  MediaSegment? _active;
+  final _autoSkipped = <MediaSegment>{};
+  bool _upNext = false;
+  bool _upNextDismissed = false;
+  int? _countdown;
+  Timer? _countdownTimer;
+  bool _advancing = false;
+  bool _stillWatching = false;
+  bool _tracksChosen = false;
+  bool _fullscreen = false;
+  bool _nightMode = false;
+  double _speed = 1;
+
+  PlaybackPrefs get _prefs => ref.read(playbackPrefsProvider);
+
   @override
   void initState() {
     super.initState();
+    _nightMode = _prefs.nightMode;
+    if (_isMobile) {
+      _fullscreen = true;
+      defaultEnterNativeFullscreen();
+    }
     _begin();
   }
 
@@ -72,7 +108,13 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
       await _player.open(
         Media(session.url, httpHeaders: session.headers, start: widget.start > Duration.zero ? widget.start : null),
       );
+      if (_nightMode) _applyNightMode(true);
       _report(PlaybackEvent.started);
+      unawaited(_loadExtras());
+      if (widget.chain >= 3) {
+        await _player.pause();
+        if (mounted) setState(() => _stillWatching = true);
+      }
       _subs
         ..add(
           _player.stream.playing.listen((playing) {
@@ -81,12 +123,11 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
             _wasPlaying = playing;
           }),
         )
+        ..add(_player.stream.position.listen(_onPosition))
+        ..add(_player.stream.tracks.listen(_onTracks))
         ..add(
           _player.stream.completed.listen((done) {
-            if (done) {
-              _finish();
-              if (mounted) Navigator.of(context).maybePop();
-            }
+            if (done) _onCompleted();
           }),
         )
         ..add(
@@ -104,35 +145,158 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
     }
   }
 
-  void _report(PlaybackEvent event) {
-    final server = _server, session = _session;
-    if (server == null || session == null) return;
-    // Fire and forget: a slow server should never stall the player.
-    // Until the resume seek lands, mpv reports 0:00; don't let that wipe the
-    // server's resume point.
-    final now = _player.state.position;
-    final position = now == Duration.zero ? widget.start : now;
-    server.report(session, event, position).catchError((Object e) {
-      debugPrint('Progress report failed: $e');
+  /// Skip markers and the next episode load after playback starts, so they
+  /// never delay the picture.
+  Future<void> _loadExtras() async {
+    final server = _server!;
+    final item = widget.item;
+    final results = await Future.wait([
+      server.segments(item).catchError((Object _) => <MediaSegment>[]),
+      if (item.type == MediaType.episode)
+        server.nextEpisode(item).then<Object?>((v) => v).catchError((Object _) => null),
+    ]);
+    if (!mounted) return;
+    setState(() {
+      _segments = results[0] as List<MediaSegment>;
+      _next = results.length > 1 ? results[1] as MediaItem? : null;
     });
   }
 
-  void _finish() {
-    if (_stopped) return;
-    _stopped = true;
-    _ticker?.cancel();
-    _report(PlaybackEvent.stopped);
+  // ------------------------------------------------------------ segments
+
+  void _onPosition(Duration pos) {
+    if (!mounted || _advancing) return;
+    final prefs = _prefs;
+    final active = _segments.where((s) => s.contains(pos) && prefs.skipFor(s.kind) != SkipMode.off).firstOrNull;
+    if (active != null && prefs.skipFor(active.kind) == SkipMode.auto && _autoSkipped.add(active)) {
+      _skip(active);
+      return;
+    }
+
+    // Up Next: at the credits, or the last 30 s when the file has no
+    // credits marker.
+    final duration = _player.state.duration;
+    final hasCredits = _segments.any((s) => s.kind == SegmentKind.credits);
+    final atEnd =
+        _next != null &&
+        duration > Duration.zero &&
+        (active?.kind == SegmentKind.credits ||
+            (!hasCredits && duration - pos <= const Duration(seconds: 30) && duration > const Duration(minutes: 5)));
+    if (atEnd && !_upNext && !_upNextDismissed) _showUpNext();
+    if (!atEnd && _upNext) _hideUpNext(dismiss: false);
+
+    if (active != _active) setState(() => _active = active);
   }
 
-  @override
-  void dispose() {
-    _finish();
-    for (final s in _subs) {
-      s.cancel();
+  void _skip(MediaSegment s) {
+    if (s.kind == SegmentKind.credits && _next != null) {
+      _goNext(auto: false);
+    } else {
+      _player.seek(s.end);
     }
-    _player.dispose();
-    super.dispose();
   }
+
+  void _showUpNext() {
+    setState(() {
+      _upNext = true;
+      _countdown = _prefs.autoplayNext ? 10 : null;
+    });
+    _countdownTimer?.cancel();
+    if (_countdown == null) return;
+    _countdownTimer = Timer.periodic(const Duration(seconds: 1), (t) {
+      if (!mounted) return t.cancel();
+      if (!_player.state.playing) return; // paused: hold the countdown
+      final left = (_countdown ?? 0) - 1;
+      if (left <= 0) {
+        t.cancel();
+        _goNext(auto: true);
+      } else {
+        setState(() => _countdown = left);
+      }
+    });
+  }
+
+  void _hideUpNext({required bool dismiss}) {
+    _countdownTimer?.cancel();
+    setState(() {
+      _upNext = false;
+      _countdown = null;
+      if (dismiss) _upNextDismissed = true;
+    });
+  }
+
+  void _onCompleted() {
+    if (_next != null && _prefs.autoplayNext && !_upNextDismissed) {
+      _goNext(auto: true);
+    } else {
+      _finish();
+      if (mounted) Navigator.of(context).maybePop();
+    }
+  }
+
+  /// Replaces this player with one for the next episode. An autoplay adds to
+  /// the chain; pressing a button counts as "still here" and resets it.
+  void _goNext({required bool auto}) {
+    final next = _next;
+    if (next == null || _advancing || !mounted) return;
+    _advancing = true;
+    _countdownTimer?.cancel();
+    _finish();
+    Navigator.of(context).pushReplacement(
+      MaterialPageRoute(
+        fullscreenDialog: true,
+        builder: (_) => PlayerScreen(
+          item: next,
+          start: next.progress != null ? next.resumePosition : Duration.zero,
+          chain: auto ? widget.chain + 1 : 0,
+        ),
+      ),
+    );
+  }
+
+  // -------------------------------------------------------------- tracks
+
+  /// Picks audio and subtitles once the file's tracks are known: the show's
+  /// remembered choice first, then the language preferences.
+  void _onTracks(Tracks tracks) {
+    if (_tracksChosen || (tracks.audio.length <= 2 && tracks.subtitle.length <= 2)) return;
+    _tracksChosen = true;
+    final prefs = _prefs;
+    final memory = ref.read(trackMemoryProvider).recall(widget.item);
+    final audios = tracks.audio.where((t) => t.id != 'auto' && t.id != 'no').toList();
+    final subs = tracks.subtitle.where((t) => t.id != 'auto' && t.id != 'no').toList();
+
+    final audioWant = memory?.audio ?? prefs.audioLanguage;
+    if (audioWant.isNotEmpty) {
+      final match =
+          audios.where((t) => _trackKey(t.title, t.language) == audioWant).firstOrNull ??
+          audios.where((t) => languageMatches(t.language, audioWant)).firstOrNull;
+      if (match != null) _player.setAudioTrack(match);
+    }
+
+    final remembered = memory?.subtitle;
+    if (remembered == 'off') {
+      _player.setSubtitleTrack(SubtitleTrack.no());
+    } else if (remembered != null) {
+      final match = subs.where((t) => _trackKey(t.title, t.language) == remembered).firstOrNull;
+      if (match != null) _player.setSubtitleTrack(match);
+    } else {
+      bool forced(SubtitleTrack t) => (t.title ?? '').toLowerCase().contains('forced');
+      final inLanguage = subs.where((t) => languageMatches(t.language, prefs.subtitleLanguage)).toList();
+      switch (prefs.subtitleMode) {
+        case SubtitleMode.off:
+          _player.setSubtitleTrack(SubtitleTrack.no());
+        case SubtitleMode.forced:
+          final f = inLanguage.where(forced).firstOrNull;
+          _player.setSubtitleTrack(f ?? SubtitleTrack.no());
+        case SubtitleMode.always:
+          final full = inLanguage.where((t) => !forced(t)).firstOrNull ?? inLanguage.firstOrNull;
+          if (full != null) _player.setSubtitleTrack(full);
+      }
+    }
+  }
+
+  static String _trackKey(String? title, String? language) => '${language ?? ''}|${title ?? ''}'.toLowerCase();
 
   Future<void> _pickTrack({required bool subtitles}) async {
     final tracks = _player.state.tracks;
@@ -161,10 +325,25 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
                       ? Icon(Icons.check_rounded, color: look.accent)
                       : null,
                   onTap: () {
-                    if (t is SubtitleTrack) _player.setSubtitleTrack(t);
-                    if (t is AudioTrack) _player.setAudioTrack(t);
+                    final memory = ref.read(trackMemoryProvider);
+                    if (t is SubtitleTrack) {
+                      _player.setSubtitleTrack(t);
+                      memory.remember(widget.item, subtitle: t.id == 'no' ? 'off' : _trackKey(t.title, t.language));
+                    }
+                    if (t is AudioTrack) {
+                      _player.setAudioTrack(t);
+                      memory.remember(widget.item, audio: _trackKey(t.title, t.language));
+                    }
                     Navigator.of(context).pop();
                   },
+                ),
+              if (!subtitles || options.isNotEmpty)
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(20, 4, 20, 12),
+                  child: Text(
+                    'Remembered for ${widget.item.type == MediaType.episode ? 'this show' : 'this title'}.',
+                    style: TextStyle(color: look.textDim, fontSize: 12.5),
+                  ),
                 ),
             ],
           ),
@@ -181,6 +360,138 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
     ];
     return parts.isEmpty ? 'Track $id' : parts.join(' · ');
   }
+
+  // ------------------------------------------------------- night / speed
+
+  /// Night mode: mpv's dynamic audio normaliser lifts dialogue and tames
+  /// explosions, so nothing needs the remote at 11 pm.
+  void _applyNightMode(bool on) {
+    if (kIsWeb) return;
+    final platform = _player.platform;
+    if (platform == null) return;
+    (platform as dynamic).setProperty('af', on ? 'lavfi=[dynaudnorm=f=200:g=11:p=0.6:m=8]' : '');
+  }
+
+  void _toggleNight() {
+    setState(() => _nightMode = !_nightMode);
+    _applyNightMode(_nightMode);
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(_nightMode ? 'Night mode on: quieter loud parts' : 'Night mode off'),
+        duration: const Duration(seconds: 2),
+      ),
+    );
+  }
+
+  Future<void> _pickSpeed() async {
+    final look = context.look;
+    await showModalBottomSheet<void>(
+      context: context,
+      showDragHandle: true,
+      builder: (context) => SafeArea(
+        child: ListView(
+          shrinkWrap: true,
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(20, 0, 20, 8),
+              child: Text('Playback speed', style: Theme.of(context).textTheme.titleLarge),
+            ),
+            for (final s in const [0.5, 0.75, 1.0, 1.25, 1.5, 1.75, 2.0])
+              ListTile(
+                title: Text(s == 1 ? 'Normal' : '${s}x'),
+                trailing: s == _speed ? Icon(Icons.check_rounded, color: look.accent) : null,
+                onTap: () {
+                  setState(() => _speed = s);
+                  _player.setRate(s);
+                  Navigator.of(context).pop();
+                },
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  // ---------------------------------------------------------- fullscreen
+
+  Future<void> _toggleFullscreen() async {
+    if (_isMobile) return;
+    if (_fullscreen) {
+      await defaultExitNativeFullscreen();
+    } else {
+      await defaultEnterNativeFullscreen();
+    }
+    if (mounted) setState(() => _fullscreen = !_fullscreen);
+  }
+
+  void _back() {
+    if (_fullscreen && !_isMobile) {
+      _toggleFullscreen();
+    } else {
+      Navigator.of(context).maybePop();
+    }
+  }
+
+  // ------------------------------------------------------------ progress
+
+  void _report(PlaybackEvent event) {
+    final server = _server, session = _session;
+    if (server == null || session == null) return;
+    // Fire and forget: a slow server should never stall the player.
+    // Until the resume seek lands, mpv reports 0:00; don't let that wipe the
+    // server's resume point.
+    final now = _player.state.position;
+    final position = now == Duration.zero ? widget.start : now;
+    server.report(session, event, position).catchError((Object e) {
+      debugPrint('Progress report failed: $e');
+    });
+  }
+
+  void _finish() {
+    if (_stopped) return;
+    _stopped = true;
+    _ticker?.cancel();
+    _report(PlaybackEvent.stopped);
+  }
+
+  @override
+  void dispose() {
+    _finish();
+    _countdownTimer?.cancel();
+    for (final s in _subs) {
+      s.cancel();
+    }
+    _player.dispose();
+    if (_fullscreen && !_advancing) defaultExitNativeFullscreen();
+    super.dispose();
+  }
+
+  // ---------------------------------------------------------------- build
+
+  Map<ShortcutActivator, VoidCallback> get _shortcuts => {
+    const SingleActivator(LogicalKeyboardKey.space): () => _player.playOrPause(),
+    const SingleActivator(LogicalKeyboardKey.keyK): () => _player.playOrPause(),
+    const SingleActivator(LogicalKeyboardKey.arrowLeft): () =>
+        _player.seek(_player.state.position - const Duration(seconds: 10)),
+    const SingleActivator(LogicalKeyboardKey.arrowRight): () =>
+        _player.seek(_player.state.position + const Duration(seconds: 10)),
+    const SingleActivator(LogicalKeyboardKey.keyJ): () =>
+        _player.seek(_player.state.position - const Duration(seconds: 10)),
+    const SingleActivator(LogicalKeyboardKey.keyL): () =>
+        _player.seek(_player.state.position + const Duration(seconds: 10)),
+    const SingleActivator(LogicalKeyboardKey.arrowUp): () =>
+        _player.setVolume((_player.state.volume + 5).clamp(0, 100)),
+    const SingleActivator(LogicalKeyboardKey.arrowDown): () =>
+        _player.setVolume((_player.state.volume - 5).clamp(0, 100)),
+    const SingleActivator(LogicalKeyboardKey.keyM): () => _player.setVolume(_player.state.volume > 0 ? 0 : 100),
+    const SingleActivator(LogicalKeyboardKey.keyF): _toggleFullscreen,
+    const SingleActivator(LogicalKeyboardKey.escape): _back,
+    const SingleActivator(LogicalKeyboardKey.keyS): () {
+      final a = _active;
+      if (a != null) _skip(a);
+    },
+    const SingleActivator(LogicalKeyboardKey.keyN): () => _goNext(auto: false),
+  };
 
   @override
   Widget build(BuildContext context) {
@@ -221,77 +532,275 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
         ],
       ),
     );
-    final back = fm.IconButton(
-      tooltip: 'Back',
-      icon: const Icon(Icons.arrow_back_rounded, color: Colors.white),
-      onPressed: () => Navigator.of(context).maybePop(),
+    fm.IconButton button(String tip, IconData icon, VoidCallback onPressed, {bool on = false}) => fm.IconButton(
+      tooltip: tip,
+      icon: Icon(icon, color: on ? accent : Colors.white),
+      onPressed: onPressed,
     );
-    final audio = fm.IconButton(
-      tooltip: 'Audio',
-      icon: const Icon(Icons.audiotrack_rounded, color: Colors.white),
-      onPressed: () => _pickTrack(subtitles: false),
-    );
-    final subs = fm.IconButton(
-      tooltip: 'Subtitles',
-      icon: const Icon(Icons.closed_caption_rounded, color: Colors.white),
-      onPressed: () => _pickTrack(subtitles: true),
-    );
-    final topBar = <Widget>[back, const SizedBox(width: 8), title, if (!item.isAudio) audio, if (!item.isAudio) subs];
+    final topBar = <Widget>[
+      button('Back', Icons.arrow_back_rounded, () => Navigator.of(context).maybePop()),
+      const SizedBox(width: 8),
+      title,
+      if (!item.isAudio) button('Audio', Icons.audiotrack_rounded, () => _pickTrack(subtitles: false)),
+      if (!item.isAudio) button('Subtitles', Icons.closed_caption_rounded, () => _pickTrack(subtitles: true)),
+      button('Playback speed', Icons.speed_rounded, _pickSpeed, on: _speed != 1),
+      if (!kIsWeb) button('Night mode', Icons.nightlight_round, _toggleNight, on: _nightMode),
+      if (_next != null) button('Next episode', Icons.skip_next_rounded, () => _goNext(auto: false)),
+    ];
 
     final mobile = MaterialVideoControlsThemeData(
       topButtonBar: topBar,
+      bottomButtonBar: const [MaterialPositionIndicator(), Spacer()],
       seekBarPositionColor: accent,
       seekBarThumbColor: accent,
       buttonBarButtonColor: Colors.white,
+      seekOnDoubleTap: true,
     );
     final desktop = MaterialDesktopVideoControlsThemeData(
       topButtonBar: topBar,
       seekBarPositionColor: accent,
       seekBarThumbColor: accent,
+      toggleFullscreenOnDoublePress: false,
+      keyboardShortcuts: _shortcuts,
+      bottomButtonBar: [
+        const MaterialDesktopPlayOrPauseButton(),
+        const MaterialDesktopVolumeButton(),
+        const MaterialDesktopPositionIndicator(),
+        const Spacer(),
+        MaterialDesktopCustomButton(
+          icon: Icon(_fullscreen ? Icons.fullscreen_exit_rounded : Icons.fullscreen_rounded),
+          onPressed: _toggleFullscreen,
+        ),
+      ],
     );
 
-    return Scaffold(
-      backgroundColor: Colors.black,
-      body: Stack(
-        fit: StackFit.expand,
-        children: [
-          if (item.isAudio) ...[
-            Artwork(url: item.backdropUrl ?? item.posterUrl, label: item.title, showLabel: false),
-            ColoredBox(color: Colors.black.withValues(alpha: 0.6)),
-            Center(
-              child: SizedBox(
-                width: 320,
-                child: ClipRRect(
-                  borderRadius: BorderRadius.circular(look.cardRadius),
-                  child: AspectRatio(
-                    aspectRatio: 1,
-                    child: Artwork(url: item.posterUrl, label: item.title),
+    final wide = MediaQuery.sizeOf(context).width >= 700;
+    final overlayBottom = wide ? 96.0 : 84.0;
+    final active = _active;
+    final showSkip = active != null && _prefs.skipFor(active.kind) == SkipMode.button && !_upNext && !_stillWatching;
+
+    return PopScope(
+      canPop: !(_fullscreen && !_isMobile),
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop) _toggleFullscreen();
+      },
+      child: Scaffold(
+        backgroundColor: Colors.black,
+        body: Stack(
+          fit: StackFit.expand,
+          children: [
+            if (item.isAudio) ...[
+              Artwork(url: item.backdropUrl ?? item.posterUrl, label: item.title, showLabel: false),
+              ColoredBox(color: Colors.black.withValues(alpha: 0.6)),
+              Center(
+                child: SizedBox(
+                  width: 320,
+                  child: ClipRRect(
+                    borderRadius: BorderRadius.circular(look.cardRadius),
+                    child: AspectRatio(
+                      aspectRatio: 1,
+                      child: Artwork(url: item.posterUrl, label: item.title),
+                    ),
                   ),
                 ),
               ),
+            ],
+            MaterialVideoControlsTheme(
+              normal: mobile,
+              fullscreen: mobile,
+              child: MaterialDesktopVideoControlsTheme(
+                normal: desktop,
+                fullscreen: desktop,
+                child: fm.Theme(
+                  data: fm.ThemeData(brightness: Brightness.dark, colorSchemeSeed: accent),
+                  child: fm.Material(
+                    type: fm.MaterialType.transparency,
+                    child: Video(
+                      controller: _video,
+                      fill: item.isAudio ? Colors.transparent : Colors.black,
+                      controls: AdaptiveVideoControls,
+                      onEnterFullscreen: () async {},
+                      onExitFullscreen: () async {},
+                    ),
+                  ),
+                ),
+              ),
+            ),
+            if (_session == null) const Center(child: CircularProgressIndicator()),
+            Positioned(
+              right: wide ? 40 : 16,
+              bottom: overlayBottom,
+              child: AnimatedSwitcher(
+                duration: const Duration(milliseconds: 220),
+                child: showSkip
+                    ? _SkipButton(key: ValueKey(active), label: active.kind.action, onTap: () => _skip(active))
+                    : const SizedBox.shrink(),
+              ),
+            ),
+            if (_upNext && _next != null && !_stillWatching)
+              Positioned(
+                right: wide ? 40 : 16,
+                bottom: overlayBottom,
+                child: _UpNextCard(
+                  next: _next!,
+                  countdown: _countdown,
+                  onPlay: () => _goNext(auto: false),
+                  onDismiss: () => _hideUpNext(dismiss: true),
+                ),
+              ),
+            if (_stillWatching)
+              _StillWatching(
+                onContinue: () {
+                  setState(() => _stillWatching = false);
+                  _player.play();
+                },
+                onStop: () => Navigator.of(context).maybePop(),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _SkipButton extends StatelessWidget {
+  const _SkipButton({super.key, required this.label, required this.onTap});
+
+  final String label;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final look = context.look;
+    final radius = BorderRadius.circular(look.cardRadius < 8 ? 4 : 999);
+    return Material(
+      color: Colors.transparent,
+      child: InkWell(
+        borderRadius: radius,
+        onTap: onTap,
+        child: Ink(
+          padding: const EdgeInsets.symmetric(horizontal: 22, vertical: 13),
+          decoration: BoxDecoration(
+            borderRadius: radius,
+            color: Colors.black.withValues(alpha: 0.6),
+            border: Border.all(color: Colors.white.withValues(alpha: 0.85), width: 1.5),
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(
+                label,
+                style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w700, fontSize: 16),
+              ),
+              const SizedBox(width: 8),
+              const Icon(Icons.skip_next_rounded, color: Colors.white),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _UpNextCard extends StatelessWidget {
+  const _UpNextCard({required this.next, required this.countdown, required this.onPlay, required this.onDismiss});
+
+  final MediaItem next;
+  final int? countdown;
+  final VoidCallback onPlay;
+  final VoidCallback onDismiss;
+
+  @override
+  Widget build(BuildContext context) {
+    final look = context.look;
+    return Frosted(
+      radius: look.cardRadius < 8 ? 6 : 18,
+      opacity: 0.85,
+      child: SizedBox(
+        width: 420,
+        child: Padding(
+          padding: const EdgeInsets.all(14),
+          child: Row(
+            children: [
+              SizedBox(
+                width: 132,
+                child: ClipRRect(
+                  borderRadius: BorderRadius.circular(look.cardRadius * 0.6),
+                  child: AspectRatio(
+                    aspectRatio: 16 / 9,
+                    child: Artwork(url: next.thumbUrl ?? next.backdropUrl, label: next.title, showLabel: false),
+                  ),
+                ),
+              ),
+              const SizedBox(width: 14),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      countdown == null ? 'Up next' : 'Next episode in $countdown',
+                      style: TextStyle(color: look.textDim, fontSize: 12.5, fontWeight: FontWeight.w600),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      [?next.episodeLabel, next.title].join('  '),
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w700),
+                    ),
+                    const SizedBox(height: 10),
+                    Wrap(
+                      spacing: 6,
+                      runSpacing: 6,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      children: [
+                        PlayButton(label: 'Play now', onPressed: onPlay),
+                        TextButton(onPressed: onDismiss, child: const Text('Watch credits')),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _StillWatching extends StatelessWidget {
+  const _StillWatching({required this.onContinue, required this.onStop});
+
+  final VoidCallback onContinue;
+  final VoidCallback onStop;
+
+  @override
+  Widget build(BuildContext context) {
+    final look = context.look;
+    return ColoredBox(
+      color: Colors.black.withValues(alpha: 0.75),
+      child: Center(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const Text(
+              'Still watching?',
+              style: TextStyle(color: Colors.white, fontSize: 30, fontWeight: FontWeight.w800),
+            ),
+            const SizedBox(height: 8),
+            Text('Three episodes played in a row.', style: TextStyle(color: look.textDim)),
+            const SizedBox(height: 24),
+            Wrap(
+              spacing: 12,
+              children: [
+                PlayButton(label: 'Keep watching', onPressed: onContinue),
+                SoftButton(label: 'Stop', icon: Icons.stop_rounded, onPressed: onStop),
+              ],
             ),
           ],
-          MaterialVideoControlsTheme(
-            normal: mobile,
-            fullscreen: mobile,
-            child: MaterialDesktopVideoControlsTheme(
-              normal: desktop,
-              fullscreen: desktop,
-              child: fm.Theme(
-                data: fm.ThemeData(brightness: Brightness.dark, colorSchemeSeed: accent),
-                child: fm.Material(
-                  type: fm.MaterialType.transparency,
-                  child: Video(
-                    controller: _video,
-                    fill: item.isAudio ? Colors.transparent : Colors.black,
-                    controls: AdaptiveVideoControls,
-                  ),
-                ),
-              ),
-            ),
-          ),
-          if (_session == null) const Center(child: CircularProgressIndicator()),
-        ],
+        ),
       ),
     );
   }

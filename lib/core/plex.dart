@@ -80,6 +80,42 @@ class PlexServer implements MediaServer {
   }
 
   @override
+  Future<List<MediaSegment>> segments(MediaItem item) async {
+    final c = await _container('/library/metadata/${item.id}', {'includeMarkers': 1, 'includeChapters': 1});
+    final meta = jList(c, 'Metadata').whereType<Map>().firstOrNull;
+    if (meta == null) return const [];
+    final out = [
+      for (final m in jList(meta, 'Marker').whereType<Map>())
+        if (switch (jStr(m, 'type')) {
+              'intro' => SegmentKind.intro,
+              'credits' => SegmentKind.credits,
+              'commercial' => SegmentKind.commercial,
+              _ => null,
+            }
+            case final kind?)
+          MediaSegment(
+            kind,
+            Duration(milliseconds: jInt(m, 'startTimeOffset') ?? 0),
+            Duration(milliseconds: jInt(m, 'endTimeOffset') ?? 0),
+          ),
+    ];
+    if (out.isNotEmpty) return out;
+    return segmentsFromChapters([
+      for (final ch in jList(meta, 'Chapter').whereType<Map>())
+        (jStr(ch, 'tag') ?? '', Duration(milliseconds: jInt(ch, 'startTimeOffset') ?? 0)),
+    ], item.runtime);
+  }
+
+  @override
+  Future<MediaItem?> nextEpisode(MediaItem episode) async {
+    final showId = episode.seriesId;
+    if (episode.type != MediaType.episode || showId == null) return null;
+    final leaves = _items(await _container('/library/metadata/$showId/allLeaves'));
+    final i = leaves.indexWhere((e) => e.id == episode.id);
+    return i >= 0 && i + 1 < leaves.length ? leaves[i + 1] : null;
+  }
+
+  @override
   Future<List<GenreRef>> genres() async {
     // Plex keeps genres per library; fold them into one entry per name.
     final libs = await _videoLibraries();

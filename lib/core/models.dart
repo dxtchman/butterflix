@@ -442,6 +442,56 @@ class PlaybackSession {
 
 enum PlaybackEvent { started, progress, paused, stopped }
 
+enum SegmentKind {
+  intro('Skip intro'),
+  recap('Skip recap'),
+  credits('Skip credits'),
+  preview('Skip preview'),
+  commercial('Skip ad');
+
+  const SegmentKind(this.action);
+
+  /// Button label.
+  final String action;
+}
+
+/// A skippable stretch of a video (intro, recap, credits…), from the
+/// server's markers or the PC companion's detection.
+class MediaSegment {
+  const MediaSegment(this.kind, this.start, this.end);
+
+  final SegmentKind kind;
+  final Duration start;
+  final Duration end;
+
+  bool contains(Duration t) => t >= start && t < end - const Duration(milliseconds: 800);
+
+  @override
+  String toString() => '${kind.name} ${start.inSeconds}-${end.inSeconds}s';
+}
+
+/// Turns chapter names into segments when a server has no proper markers
+/// ("Intro", "Opening", "Previously on…", "Credits", "End Credits").
+List<MediaSegment> segmentsFromChapters(List<(String, Duration)> chapters, Duration? runtime) {
+  final out = <MediaSegment>[];
+  for (var i = 0; i < chapters.length; i++) {
+    final (name, start) = chapters[i];
+    final end = i + 1 < chapters.length ? chapters[i + 1].$2 : (runtime ?? start);
+    final n = name.toLowerCase();
+    final kind = RegExp(r'\b(intro|opening|theme song|op)\b').hasMatch(n)
+        ? SegmentKind.intro
+        : RegExp(r'\b(recap|previously)\b').hasMatch(n)
+        ? SegmentKind.recap
+        : RegExp(r'\b(credits|ending|outro|ed)\b').hasMatch(n)
+        ? SegmentKind.credits
+        : RegExp(r'\b(preview|next time)\b').hasMatch(n)
+        ? SegmentKind.preview
+        : null;
+    if (kind != null && end > start) out.add(MediaSegment(kind, start, end));
+  }
+  return out;
+}
+
 /// .NET style ticks (100 ns) used by Jellyfin and Emby.
 Duration ticksToDuration(num? ticks) => ticks == null ? Duration.zero : Duration(microseconds: ticks ~/ 10);
 

@@ -20,14 +20,33 @@ class FileServer extends DemoServer {
 
   final String path;
   final reports = <(PlaybackEvent, Duration)>[];
+  final started = <String>[];
 
   @override
-  Future<PlaybackSession> startPlayback(MediaItem item, {Duration start = Duration.zero}) async =>
-      PlaybackSession(item: item, url: Uri.file(path).toString(), headers: const {}, start: start, sessionId: 's');
+  Future<PlaybackSession> startPlayback(MediaItem item, {Duration start = Duration.zero}) async {
+    started.add(item.id);
+    return PlaybackSession(item: item, url: Uri.file(path).toString(), headers: const {}, start: start, sessionId: 's');
+  }
 
   @override
   Future<void> report(PlaybackSession session, PlaybackEvent event, Duration position) async =>
       reports.add((event, position));
+
+  List<MediaSegment> segmentList = const [];
+  MediaItem? next;
+
+  @override
+  Future<List<MediaSegment>> segments(MediaItem item) async => item.id == 'ep1' ? segmentList : const [];
+
+  @override
+  Future<MediaItem?> nextEpisode(MediaItem episode) async => episode.id == 'ep1' ? next : null;
+}
+
+Future<void> settle(WidgetTester tester, {int seconds = 1}) async {
+  await tester.runAsync(() => Future<void>.delayed(Duration(seconds: seconds)));
+  for (var i = 0; i < 5; i++) {
+    await tester.pump(const Duration(milliseconds: 100));
+  }
 }
 
 /// Runs on a real device/desktop: `flutter test integration_test -d linux`
@@ -99,5 +118,76 @@ void main() {
     expect(stopped, hasLength(1));
     // Started at 5 s and played for a few seconds.
     expect(stopped.single.$2, greaterThan(const Duration(seconds: 6)));
+  });
+
+  testWidgets('skip intro jumps past it; credits bring Up Next, which plays the next episode', (tester) async {
+    final clip = Platform.environment['MEDIAFY_TEST_CLIP'] ?? const String.fromEnvironment('MEDIAFY_TEST_CLIP');
+    MediaKit.ensureInitialized();
+    SharedPreferences.setMockInitialValues({});
+    final prefs = await SharedPreferences.getInstance();
+    final server = FileServer(clip)
+      ..segmentList = const [
+        MediaSegment(SegmentKind.intro, Duration(seconds: 1), Duration(seconds: 9)),
+        MediaSegment(SegmentKind.credits, Duration(seconds: 14), Duration(seconds: 20)),
+      ]
+      ..next = const MediaItem(
+        accountId: 'demo:demo:demo',
+        id: 'ep2',
+        type: MediaType.episode,
+        title: 'The Next One',
+        seriesTitle: 'Test Show',
+        seasonNumber: 1,
+        episodeNumber: 2,
+      );
+    const ep = MediaItem(
+      accountId: 'demo:demo:demo',
+      id: 'ep1',
+      type: MediaType.episode,
+      title: 'Pilot',
+      seriesTitle: 'Test Show',
+      seasonNumber: 1,
+      episodeNumber: 1,
+      seriesId: 'show',
+      runtime: Duration(seconds: 20),
+    );
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          prefsProvider.overrideWithValue(prefs),
+          serversProvider.overrideWithValue({DemoServer.demoAccount.id: server}),
+        ],
+        child: MaterialApp(
+          theme: buildTheme(cinema),
+          home: Builder(
+            builder: (context) => Center(
+              child: FilledButton(onPressed: () => playItem(context, ep), child: const Text('Play')),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.tap(find.text('Play'));
+    await settle(tester, seconds: 3);
+
+    expect(find.text('Skip intro'), findsOneWidget, reason: 'inside the intro the button shows');
+    await tester.tap(find.text('Skip intro'));
+    await settle(tester, seconds: 2);
+    expect(find.text('Skip intro'), findsNothing);
+
+    // Credits start at 14 s: Up Next appears with a countdown.
+    var waited = 0;
+    while (find.textContaining('Next episode in').evaluate().isEmpty && waited < 12) {
+      await settle(tester);
+      waited++;
+    }
+    expect(find.textContaining('Next episode in'), findsOneWidget);
+    expect(find.textContaining('The Next One'), findsOneWidget);
+
+    await tester.tap(find.text('Play now'));
+    await settle(tester, seconds: 2);
+    expect(server.started, ['ep1', 'ep2'], reason: 'Play now opened episode 2');
+    final stops = server.reports.where((r) => r.$1 == PlaybackEvent.stopped).toList();
+    expect(stops, isNotEmpty, reason: 'episode 1 reported as stopped when Up Next took over');
+    expect(tester.takeException(), isNull);
   });
 }

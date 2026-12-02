@@ -201,6 +201,72 @@ class EmbyFamilyServer implements MediaServer {
   );
 
   @override
+  Future<List<MediaSegment>> segments(MediaItem item) async {
+    if (_jf) {
+      // Jellyfin 10.10+: segments from plugins such as Intro Skipper.
+      try {
+        final json = expectMap(await _get('/MediaSegments/${item.id}'), 'media segments');
+        final out = [
+          for (final s in jList(json, 'Items').whereType<Map>())
+            if (_segmentKind(jStr(s, 'Type')) case final kind?)
+              MediaSegment(kind, ticksToDuration(s['StartTicks'] as num?), ticksToDuration(s['EndTicks'] as num?)),
+        ];
+        if (out.isNotEmpty) return out;
+      } on ApiException {
+        // Older server or no segment providers: fall back to chapters.
+      }
+    }
+    final json = expectMap(
+      await _get(_jf ? '/Items/${item.id}' : '/Users/$_uid/Items/${item.id}', {..._user, 'Fields': 'Chapters'}),
+      'chapters',
+    );
+    final chapters = jList(json, 'Chapters').whereType<Map>().toList();
+    // Emby marks intros and credits on chapters.
+    final markers = <String, Duration>{
+      for (final c in chapters)
+        if (jStr(c, 'MarkerType') case final m? when m != 'Chapter')
+          m: ticksToDuration(c['StartPositionTicks'] as num?),
+    };
+    final out = <MediaSegment>[];
+    if (markers['IntroStart'] != null && markers['IntroEnd'] != null) {
+      out.add(MediaSegment(SegmentKind.intro, markers['IntroStart']!, markers['IntroEnd']!));
+    }
+    if (markers['CreditsStart'] != null) {
+      out.add(MediaSegment(SegmentKind.credits, markers['CreditsStart']!, item.runtime ?? markers['CreditsStart']!));
+    }
+    if (out.isNotEmpty) return out;
+    return segmentsFromChapters([
+      for (final c in chapters) (jStr(c, 'Name') ?? '', ticksToDuration(c['StartPositionTicks'] as num?)),
+    ], item.runtime);
+  }
+
+  static SegmentKind? _segmentKind(String? type) => switch (type) {
+    'Intro' => SegmentKind.intro,
+    'Recap' => SegmentKind.recap,
+    'Outro' => SegmentKind.credits,
+    'Preview' => SegmentKind.preview,
+    'Commercial' => SegmentKind.commercial,
+    _ => null,
+  };
+
+  @override
+  Future<MediaItem?> nextEpisode(MediaItem episode) async {
+    final seriesId = episode.seriesId;
+    if (episode.type != MediaType.episode || seriesId == null) return null;
+    final list = _items(
+      await _get('/Shows/$seriesId/Episodes', {
+        'userId': _uid,
+        'startItemId': episode.id,
+        'Limit': 2,
+        'Fields': _fields,
+        'EnableImageTypes': _imageTypes,
+      }),
+    );
+    final i = list.indexWhere((e) => e.id == episode.id);
+    return i >= 0 && i + 1 < list.length ? list[i + 1] : null;
+  }
+
+  @override
   Future<List<GenreRef>> genres() async {
     final json = await _get('/Genres', {
       'userId': _uid,
