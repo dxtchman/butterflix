@@ -54,7 +54,7 @@ abstract class MediaServer {
 /// Who we are, sent to servers so they can show "Mediafy on Linux" in their
 /// device lists.
 class ClientInfo {
-  const ClientInfo({required this.deviceId, this.version = '0.1.0'});
+  const ClientInfo({required this.deviceId, this.version = '0.2.0'});
 
   final String deviceId;
   final String version;
