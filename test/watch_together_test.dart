@@ -5,6 +5,7 @@ import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mediafy/core/hub_client.dart';
 import 'package:mediafy/core/models.dart';
+import 'package:mediafy/core/remote.dart';
 import 'package:mediafy/core/state.dart';
 import 'package:mediafy/core/watch_together.dart';
 import 'package:mediafy_core/mediafy_core.dart' show ClientInfo;
@@ -75,6 +76,49 @@ void main() {
 
     hostDevice.dispose();
     guestDevice.dispose();
+    await server.close(force: true);
+  });
+
+  test('a phone controls a TV through the Hub', () async {
+    final db = HubDb.memory();
+    const client = ClientInfo(deviceId: 'hub', platform: 'Hub');
+    final hub = HubServer(db: db, auth: HubAuth(db), sync: SyncEngine(db, client), rooms: Rooms(db), client: client);
+    final server = await io.serve(hub.handler, '127.0.0.1', 0);
+    final url = 'http://127.0.0.1:${server.port}';
+    String token(String name) {
+      final t = HubAuth.newToken();
+      db.addDevice(id: name, name: name, platform: 'Test', tokenHash: HubAuth.hashToken(t));
+      return t;
+    }
+
+    // The TV's player registers itself.
+    final commands = <Map<String, dynamic>>[];
+    final tv = await RemoteTarget.start(
+      HubLink(url: url, name: 'Hub', token: token('Living room TV')),
+      name: 'Living room TV',
+      onCommand: commands.add,
+    );
+    expect(tv, isNotNull);
+
+    final phone = await pairedDevice(url, token('Phone'), 'phone');
+    final remote = phone.read(remoteControlProvider.notifier);
+    await remote.connect();
+    await Future<void>.delayed(const Duration(milliseconds: 300));
+    final players = phone.read(remoteControlProvider);
+    expect(players.single.name, 'Living room TV');
+
+    remote.send(players.single.id, {'action': 'playpause'});
+    await Future<void>.delayed(const Duration(milliseconds: 300));
+    expect(commands.single['action'], 'playpause');
+
+    tv!.report(const RemoteStatus(title: 'Glass Garden', position: Duration(minutes: 3), playing: true));
+    await Future<void>.delayed(const Duration(milliseconds: 300));
+    final status = phone.read(remoteControlProvider).single.status;
+    expect(status?.title, 'Glass Garden');
+    expect(status?.playing, isTrue);
+
+    tv.close();
+    phone.dispose();
     await server.close(force: true);
   });
 }

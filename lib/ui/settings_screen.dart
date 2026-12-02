@@ -12,6 +12,7 @@ import '../theme/themes.dart';
 import 'common.dart';
 import 'sign_in_screen.dart';
 import 'profiles_screen.dart';
+import 'remote_screen.dart';
 import 'theme_picker.dart';
 
 class SettingsScreen extends ConsumerWidget {
@@ -507,6 +508,12 @@ class _HubSectionState extends ConsumerState<_HubSection> {
                                 final (people, accounts) = await notifier.download();
                                 return 'Added $people profile(s) and $accounts sign-in(s) to this device.';
                               }),
+                      ),
+                      OutlinedButton.icon(
+                        icon: const Icon(Icons.settings_remote_rounded),
+                        label: const Text('Remote'),
+                        onPressed: () =>
+                            Navigator.of(context).push(MaterialPageRoute(builder: (_) => const RemoteScreen())),
                       ),
                       OutlinedButton.icon(
                         icon: const Icon(Icons.open_in_new_rounded),

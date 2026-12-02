@@ -129,16 +129,7 @@ class WatchTogether extends Notifier<RoomState> {
 
   Future<void> _connect() async {
     if (_channel != null) return;
-    final link = await ref.read(hubLinkProvider.future);
-    if (link == null) throw ApiException('Connect to your Mediafy Hub first (Settings → Mediafy Hub).');
-    final base = Uri.parse(link.url);
-    final ws = base.replace(
-      scheme: base.scheme == 'https' ? 'wss' : 'ws',
-      path: '${base.path}/ws',
-      queryParameters: {'token': link.token},
-    );
-    final channel = WebSocketChannel.connect(ws);
-    await channel.ready.timeout(const Duration(seconds: 8));
+    final channel = await connectHubSocket(ref);
     _channel = channel;
     _sub = channel.stream.listen(_onMessage, onDone: _onClosed, onError: (_) => _onClosed());
   }

@@ -1,6 +1,7 @@
 import 'dart:convert';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:web_socket_channel/web_socket_channel.dart';
 
 import 'media_server.dart';
 import 'models.dart';
@@ -133,3 +134,22 @@ final hubLinkProvider = AsyncNotifierProvider<HubLinkNotifier, HubLink?>(HubLink
 
 /// For tests and the Hub's own JSON: profile list as the Hub stores it.
 String encodePeople(List<Profile> people) => jsonEncode([for (final p in people) p.toJson()]);
+
+/// Opens a WebSocket to the paired Hub (Watch Together, remote control).
+Future<WebSocketChannel> connectHubSocket(Ref ref) async {
+  final link = await ref.read(hubLinkProvider.future);
+  if (link == null) throw ApiException('Connect to your Mediafy Hub first (Settings → Mediafy Hub).');
+  return openHubSocket(link);
+}
+
+Future<WebSocketChannel> openHubSocket(HubLink link) async {
+  final base = Uri.parse(link.url);
+  final ws = base.replace(
+    scheme: base.scheme == 'https' ? 'wss' : 'ws',
+    path: '${base.path}/ws',
+    queryParameters: {'token': link.token},
+  );
+  final channel = WebSocketChannel.connect(ws);
+  await channel.ready.timeout(const Duration(seconds: 8));
+  return channel;
+}

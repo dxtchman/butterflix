@@ -194,15 +194,52 @@ class ProgressStripe extends StatelessWidget {
 
 /// The theme's main call to action: white pill in Glass, white block in
 /// Cinema, gradient pill in Wave.
-class PlayButton extends StatelessWidget {
-  const PlayButton({super.key, required this.label, required this.onPressed, this.icon = Icons.play_arrow_rounded});
+class PlayButton extends StatefulWidget {
+  const PlayButton({
+    super.key,
+    required this.label,
+    required this.onPressed,
+    this.icon = Icons.play_arrow_rounded,
+    this.autofocus = false,
+  });
 
   final String label;
   final IconData icon;
   final VoidCallback? onPressed;
 
+  /// Take focus when shown, so TV remotes and keyboards start here.
+  final bool autofocus;
+
+  @override
+  State<PlayButton> createState() => _PlayButtonState();
+}
+
+class _PlayButtonState extends State<PlayButton> {
+  final _focus = FocusNode(debugLabel: 'PlayButton');
+
+  @override
+  void initState() {
+    super.initState();
+    // Plain autofocus loses a race when the previous screen's button still
+    // holds focus in the frame this appears: claim focus afterwards if
+    // nothing has it, so a TV remote always has somewhere to start.
+    if (widget.autofocus) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        final current = FocusManager.instance.primaryFocus;
+        if (mounted && (current == null || current is FocusScopeNode)) _focus.requestFocus();
+      });
+    }
+  }
+
+  @override
+  void dispose() {
+    _focus.dispose();
+    super.dispose();
+  }
+
   @override
   Widget build(BuildContext context) {
+    final label = widget.label, icon = widget.icon, onPressed = widget.onPressed;
     final look = context.look;
     final radius = BorderRadius.circular(look.cardRadius < 8 ? 4 : 999);
     final content = Row(
@@ -230,6 +267,8 @@ class PlayButton extends StatelessWidget {
         ),
         child: InkWell(
           borderRadius: radius,
+          focusNode: _focus,
+          autofocus: widget.autofocus,
           onTap: onPressed,
           child: Padding(padding: const EdgeInsets.fromLTRB(18, 11, 24, 11), child: content),
         ),

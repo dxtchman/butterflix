@@ -384,6 +384,7 @@ class _HeroText extends StatelessWidget {
           runSpacing: 12,
           children: [
             PlayButton(
+              autofocus: true,
               label: item.isPlayable ? (resume ? 'Resume' : 'Play') : 'Open',
               icon: item.isPlayable ? Icons.play_arrow_rounded : Icons.arrow_forward_rounded,
               onPressed: onPlay,

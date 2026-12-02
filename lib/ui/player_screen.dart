@@ -19,6 +19,9 @@ import '../core/media_server.dart';
 import '../core/models.dart';
 import '../core/playback_prefs.dart';
 import '../core/profiles.dart';
+import '../core/device.dart';
+import '../core/hub_client.dart';
+import '../core/remote.dart';
 import '../core/state.dart';
 import '../core/watch_together.dart';
 import '../theme/mediafy_theme.dart';
@@ -108,6 +111,11 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
   int _seenChat = 0;
   bool _roomWasJoined = false;
 
+  // Remote control
+  RemoteTarget? _remote;
+  Timer? _remoteTimer;
+  bool _isTv = false;
+
   bool get _inRoom {
     final s = ref.read(watchTogetherProvider);
     if (!s.active || s.item == null) return false;
@@ -131,6 +139,9 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
   void initState() {
     super.initState();
     _nightMode = _prefs.nightMode;
+    ref.read(isTvProvider.future).then((tv) {
+      if (mounted && tv != _isTv) setState(() => _isTv = tv);
+    });
     _private; // capture now, before dispose could need it
     _sync;
     if (_isMobile) {
@@ -151,6 +162,7 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
       );
       if (_nightMode) _applyNightMode(true);
       _report(PlaybackEvent.started);
+      unawaited(_startRemote());
       unawaited(_loadExtras());
       if (_inRoom) _enterRoom();
       if (widget.chain >= 3 && !_inRoom) {
@@ -313,6 +325,66 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
         ),
       ),
     );
+  }
+
+  // ------------------------------------------------------- remote control
+
+  /// With a Hub paired, this player shows up in other devices' Remote
+  /// screen and follows their commands.
+  Future<void> _startRemote() async {
+    final link = await ref.read(hubLinkProvider.future).catchError((Object _) => null);
+    final client = ref.read(clientInfoProvider);
+    final target = await RemoteTarget.start(link, name: client.deviceName, onCommand: _onRemoteCommand);
+    if (!mounted) {
+      target?.close();
+      return;
+    }
+    _remote = target;
+    _remoteTimer = Timer.periodic(const Duration(seconds: 2), (_) => _reportRemote());
+    _reportRemote();
+  }
+
+  void _reportRemote() {
+    final item = widget.item;
+    _remote?.report(
+      RemoteStatus(
+        title: item.cardTitle,
+        subtitle: item.type == MediaType.episode ? item.cardSubtitle : (item.year?.toString()),
+        position: _player.state.position,
+        duration: _player.state.duration,
+        playing: _player.state.playing,
+        volume: _player.state.volume,
+        skipLabel: _active?.kind.action,
+        hasNext: _next != null,
+      ),
+    );
+  }
+
+  void _onRemoteCommand(Map<String, dynamic> c) {
+    if (!mounted) return;
+    final pos = _player.state.position;
+    switch (c['action']) {
+      case 'playpause':
+        _player.playOrPause();
+      case 'play':
+        _player.play();
+      case 'pause':
+        _player.pause();
+      case 'seek':
+        _player.seek(pos + Duration(milliseconds: (c['deltaMs'] as num?)?.toInt() ?? 0));
+      case 'seekTo':
+        _player.seek(Duration(milliseconds: (c['positionMs'] as num?)?.toInt() ?? 0));
+      case 'skip':
+        final a = _active;
+        if (a != null) _skip(a);
+      case 'next':
+        _goNext(auto: false);
+      case 'volume':
+        _player.setVolume(((c['value'] as num?)?.toDouble() ?? 100).clamp(0, 100));
+      case 'stop':
+        Navigator.of(context).maybePop();
+    }
+    Future<void>.delayed(const Duration(milliseconds: 300), _reportRemote);
   }
 
   // ------------------------------------------------------- watch together
@@ -724,6 +796,8 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
     _countdownTimer?.cancel();
     _heartbeat?.cancel();
     _reactionTimer?.cancel();
+    _remoteTimer?.cancel();
+    _remote?.close();
     for (final s in _roomSubs) {
       s.cancel();
     }
@@ -762,6 +836,17 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
       if (a != null) _skip(a);
     },
     const SingleActivator(LogicalKeyboardKey.keyN): () => _goNext(auto: false),
+    // TV remotes and media keys.
+    const SingleActivator(LogicalKeyboardKey.select): () => _player.playOrPause(),
+    const SingleActivator(LogicalKeyboardKey.mediaPlayPause): () => _player.playOrPause(),
+    const SingleActivator(LogicalKeyboardKey.mediaPlay): () => _player.play(),
+    const SingleActivator(LogicalKeyboardKey.mediaPause): () => _player.pause(),
+    const SingleActivator(LogicalKeyboardKey.mediaFastForward): () =>
+        _player.seek(_player.state.position + const Duration(seconds: 30)),
+    const SingleActivator(LogicalKeyboardKey.mediaRewind): () =>
+        _player.seek(_player.state.position - const Duration(seconds: 10)),
+    const SingleActivator(LogicalKeyboardKey.mediaTrackNext): () => _goNext(auto: false),
+    const SingleActivator(LogicalKeyboardKey.mediaStop): () => Navigator.of(context).maybePop(),
   };
 
   @override
@@ -898,7 +983,9 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
                     child: Video(
                       controller: _video,
                       fill: item.isAudio ? Colors.transparent : Colors.black,
-                      controls: AdaptiveVideoControls,
+                      // TVs have no touch screen: the desktop controls take
+                      // the remote's D-pad and media keys.
+                      controls: _isTv ? MaterialDesktopVideoControls : AdaptiveVideoControls,
                       onEnterFullscreen: () async {},
                       onExitFullscreen: () async {},
                     ),

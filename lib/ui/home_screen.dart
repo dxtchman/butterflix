@@ -5,6 +5,7 @@ import '../core/hub_client.dart';
 import '../core/state.dart';
 import '../core/watch_together.dart';
 import 'player_screen.dart';
+import 'remote_screen.dart';
 import '../theme/mediafy_theme.dart';
 import 'cards.dart';
 import 'common.dart';
@@ -156,6 +157,12 @@ class WatchTogetherStrip extends ConsumerWidget {
               ),
             ),
             const SizedBox(width: 12),
+            IconButton(
+              tooltip: 'Remote',
+              icon: const Icon(Icons.settings_remote_rounded),
+              onPressed: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const RemoteScreen())),
+            ),
+            const SizedBox(width: 4),
             FilledButton(onPressed: () => _join(context, ref), child: const Text('Join')),
           ],
         ),

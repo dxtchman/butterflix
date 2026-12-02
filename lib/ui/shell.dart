@@ -1,6 +1,7 @@
 import 'dart:ui' show ImageFilter;
 
 import 'package:material_ui/material_ui.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../core/profiles.dart';
@@ -290,7 +291,6 @@ class _GlassBar extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final look = context.look;
     return Stack(
       alignment: Alignment.center,
       children: [
@@ -305,27 +305,7 @@ class _GlassBar extends StatelessWidget {
               mainAxisSize: MainAxisSize.min,
               children: [
                 for (var i = 0; i < _destinations.length; i++)
-                  GestureDetector(
-                    onTap: () => onTap(i),
-                    child: MouseRegion(
-                      cursor: SystemMouseCursors.click,
-                      child: AnimatedContainer(
-                        duration: const Duration(milliseconds: 220),
-                        padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 10),
-                        decoration: BoxDecoration(
-                          color: i == tab ? Colors.white.withValues(alpha: 0.92) : Colors.transparent,
-                          borderRadius: BorderRadius.circular(999),
-                        ),
-                        child: Text(
-                          _destinations[i].label,
-                          style: TextStyle(
-                            color: i == tab ? const Color(0xFF111111) : look.text,
-                            fontWeight: FontWeight.w600,
-                          ),
-                        ),
-                      ),
-                    ),
-                  ),
+                  _PillTab(label: _destinations[i].label, selected: i == tab, onTap: () => onTap(i)),
               ],
             ),
           ),
@@ -349,6 +329,57 @@ class _ProfileButton extends ConsumerWidget {
         onTap: () =>
             Navigator.of(context).push(MaterialPageRoute(builder: (_) => const ProfilePickerScreen(pushed: true))),
         child: ProfileAvatar(profile: profile, size: 34),
+      ),
+    );
+  }
+}
+
+/// One tab in Glass's floating bar: mouse, touch, keyboard and TV remote.
+class _PillTab extends StatefulWidget {
+  const _PillTab({required this.label, required this.selected, required this.onTap});
+
+  final String label;
+  final bool selected;
+  final VoidCallback onTap;
+
+  @override
+  State<_PillTab> createState() => _PillTabState();
+}
+
+class _PillTabState extends State<_PillTab> {
+  bool _focus = false;
+  bool _hover = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final look = context.look;
+    return FocusableActionDetector(
+      mouseCursor: SystemMouseCursors.click,
+      onShowFocusHighlight: (v) => setState(() => _focus = v),
+      onShowHoverHighlight: (v) => setState(() => _hover = v),
+      shortcuts: const {
+        SingleActivator(LogicalKeyboardKey.enter): ActivateIntent(),
+        SingleActivator(LogicalKeyboardKey.select): ActivateIntent(),
+        SingleActivator(LogicalKeyboardKey.space): ActivateIntent(),
+      },
+      actions: {ActivateIntent: CallbackAction<ActivateIntent>(onInvoke: (_) => widget.onTap())},
+      child: GestureDetector(
+        onTap: widget.onTap,
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 220),
+          padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 10),
+          decoration: BoxDecoration(
+            color: widget.selected
+                ? Colors.white.withValues(alpha: 0.92)
+                : (_hover || _focus ? Colors.white.withValues(alpha: 0.12) : Colors.transparent),
+            borderRadius: BorderRadius.circular(999),
+            border: _focus ? Border.all(color: Colors.white, width: 2) : null,
+          ),
+          child: Text(
+            widget.label,
+            style: TextStyle(color: widget.selected ? const Color(0xFF111111) : look.text, fontWeight: FontWeight.w600),
+          ),
+        ),
       ),
     );
   }

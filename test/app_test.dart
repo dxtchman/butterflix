@@ -1,6 +1,7 @@
 import 'dart:convert';
 
 import 'package:material_ui/material_ui.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -260,6 +261,23 @@ void main() {
     }
     expect(find.text('Paper Planets'), findsWidgets, reason: 'shared the demo sign-in');
     expect(find.text('Neon Harbor'), findsNothing, reason: 'kids profile hides R');
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('a TV remote (arrow keys + Enter) can reach and open a title', (tester) async {
+    await boot(tester, theme: 'wave', size: const Size(1920, 1080));
+    await tester.tap(find.text('Just looking? Try the demo library'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    await tester.pump(const Duration(milliseconds: 300));
+    // The hero's main button has focus on its own; down moves into the rows.
+    await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+    await tester.pump(const Duration(milliseconds: 300));
+    // ignore: avoid_print
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 600));
+    expect(find.byTooltip('Back'), findsWidgets, reason: 'Enter on a focused card opened its details');
     expect(tester.takeException(), isNull);
   });
 }
