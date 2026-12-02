@@ -277,7 +277,10 @@ class PlexAuth {
   static const _plexTv = 'https://plex.tv';
 
   Future<PlexPin> createPin() async {
-    final json = await _api.post(Uri.parse('$_plexTv/api/v2/pins?strong=true'), headers: plexHeaders(client)) as Map;
+    final json = expectMap(
+      await _api.post(Uri.parse('$_plexTv/api/v2/pins?strong=true'), headers: plexHeaders(client)),
+      'plex.tv',
+    );
     return PlexPin(jInt(json, 'id')!, jStr(json, 'code')!);
   }
 
@@ -289,13 +292,19 @@ class PlexAuth {
 
   /// The user's plex.tv token once they approve, otherwise null.
   Future<String?> checkPin(PlexPin pin) async {
-    final json = await _api.get(Uri.parse('$_plexTv/api/v2/pins/${pin.id}'), headers: plexHeaders(client)) as Map;
+    final json = expectMap(
+      await _api.get(Uri.parse('$_plexTv/api/v2/pins/${pin.id}'), headers: plexHeaders(client)),
+      'plex.tv',
+    );
     final token = jStr(json, 'authToken');
     return token == null || token.isEmpty ? null : token;
   }
 
   Future<String> userName(String token) async {
-    final json = await _api.get(Uri.parse('$_plexTv/api/v2/user'), headers: plexHeaders(client, token: token)) as Map;
+    final json = expectMap(
+      await _api.get(Uri.parse('$_plexTv/api/v2/user'), headers: plexHeaders(client, token: token)),
+      'plex.tv',
+    );
     return jStr(json, 'username') ?? jStr(json, 'title') ?? 'Plex user';
   }
 

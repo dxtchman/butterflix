@@ -82,60 +82,108 @@ class ApiException implements Exception {
   String toString() => message;
 }
 
+/// A decoded reply plus the address that finally answered (after redirects).
+class ApiReply {
+  const ApiReply(this.body, this.url);
+
+  final dynamic body;
+  final Uri url;
+}
+
 /// Thin JSON-over-HTTP helper shared by the backends.
 class Api {
   Api([http.Client? client]) : _client = client ?? http.Client();
 
   final http.Client _client;
 
-  Future<dynamic> get(Uri uri, {Map<String, String>? headers, Duration timeout = const Duration(seconds: 20)}) =>
-      _send('GET', uri, headers: headers, timeout: timeout);
+  static const _redirects = {301, 302, 303, 307, 308};
+
+  Future<dynamic> get(Uri uri, {Map<String, String>? headers, Duration timeout = const Duration(seconds: 20)}) async =>
+      (await fetch('GET', uri, headers: headers, timeout: timeout)).body;
 
   Future<dynamic> post(
     Uri uri, {
     Map<String, String>? headers,
     Object? body,
     Duration timeout = const Duration(seconds: 20),
-  }) => _send('POST', uri, headers: headers, body: body, timeout: timeout);
+  }) async => (await fetch('POST', uri, headers: headers, body: body, timeout: timeout)).body;
 
-  Future<dynamic> delete(Uri uri, {Map<String, String>? headers}) => _send('DELETE', uri, headers: headers);
+  Future<dynamic> delete(Uri uri, {Map<String, String>? headers}) async =>
+      (await fetch('DELETE', uri, headers: headers)).body;
 
-  Future<dynamic> _send(
+  /// Sends a request and follows redirects for every method. dart:io only
+  /// follows them for GET, so a sign-in POST to http://server that nginx
+  /// redirects to https:// would otherwise come back as an empty 308.
+  /// Redirects that leave the host or drop from https to http are refused,
+  /// so a token is never sent somewhere the user didn't type.
+  Future<ApiReply> fetch(
     String method,
     Uri uri, {
     Map<String, String>? headers,
     Object? body,
     Duration timeout = const Duration(seconds: 20),
   }) async {
-    final request = http.Request(method, uri)..headers.addAll({'Accept': 'application/json', ...?headers});
-    if (body != null) {
-      request.headers['Content-Type'] = 'application/json';
-      request.body = jsonEncode(body);
+    var current = uri;
+    var verb = method;
+    var payload = body;
+    for (var hop = 0; ; hop++) {
+      // Browsers follow redirects themselves and can't be told not to.
+      final request = http.Request(verb, current)
+        ..followRedirects = kIsWeb
+        ..headers.addAll({'Accept': 'application/json', ...?headers});
+      if (payload != null) {
+        request.headers['Content-Type'] = 'application/json';
+        request.body = jsonEncode(payload);
+      }
+      late http.Response response;
+      try {
+        response = await http.Response.fromStream(await _client.send(request).timeout(timeout));
+      } catch (e) {
+        throw ApiException("Couldn't reach ${current.host}: ${_short(e)}");
+      }
+      final status = response.statusCode;
+      final location = response.headers['location'];
+      if (_redirects.contains(status) && location != null) {
+        final next = current.resolve(location);
+        if (hop >= 5) throw ApiException('${uri.host} redirected too many times.');
+        if (next.host != current.host || (current.scheme == 'https' && next.scheme != 'https')) {
+          throw ApiException('${current.host} sends Mediafy to ${next.origin}. Enter that address instead.');
+        }
+        if (status == 303 || ((status == 301 || status == 302) && verb != 'GET')) {
+          verb = 'GET';
+          payload = null;
+        }
+        current = next;
+        continue;
+      }
+      if (status == 401 || status == 403) {
+        throw ApiException('The server refused the sign-in (HTTP $status).', status: status);
+      }
+      if (status >= 400) {
+        throw ApiException('${current.host} answered HTTP $status.', status: status);
+      }
+      if (response.body.isEmpty) return ApiReply(null, current);
+      final type = response.headers['content-type'] ?? '';
+      if (!type.contains('json')) return ApiReply(response.body, current);
+      try {
+        return ApiReply(jsonDecode(utf8.decode(response.bodyBytes)), current);
+      } on FormatException {
+        throw ApiException('${current.host} sent a reply Mediafy could not read.');
+      }
     }
-    late http.Response response;
-    try {
-      response = await http.Response.fromStream(await _client.send(request).timeout(timeout));
-    } on ApiException {
-      rethrow;
-    } catch (e) {
-      throw ApiException("Couldn't reach ${uri.host}: ${_short(e)}");
-    }
-    if (response.statusCode == 401 || response.statusCode == 403) {
-      throw ApiException('The server refused the sign-in (HTTP ${response.statusCode}).', status: response.statusCode);
-    }
-    if (response.statusCode >= 400) {
-      throw ApiException('${uri.host} answered HTTP ${response.statusCode}.', status: response.statusCode);
-    }
-    if (response.body.isEmpty) return null;
-    final type = response.headers['content-type'] ?? '';
-    if (!type.contains('json')) return response.body;
-    return jsonDecode(utf8.decode(response.bodyBytes));
   }
 
   static String _short(Object e) {
     final s = e.toString();
     return s.length > 120 ? '${s.substring(0, 120)}…' : s;
   }
+}
+
+/// Reads a JSON object out of a reply, with a readable error when the
+/// server sent something else (an HTML error page, nothing at all…).
+Map expectMap(dynamic json, String what) {
+  if (json is Map) return json;
+  throw ApiException("The server's reply to $what wasn't what Mediafy expected.");
 }
 
 /// Builds a URI from a base URL, a path and optional query values, skipping
@@ -147,6 +195,16 @@ Uri buildUri(String base, String path, [Map<String, Object?>? query]) {
   });
   final uri = Uri.parse('$base$path');
   return q.isEmpty ? uri : uri.replace(queryParameters: {...uri.queryParameters, ...q});
+}
+
+/// Addresses to try for what the user typed: exactly that when it has a
+/// scheme, otherwise https first (most servers on the internet redirect
+/// http to https) and then plain http (home servers on a LAN port).
+List<String> serverUrlCandidates(String input) {
+  final s = input.trim();
+  if (s.isEmpty) return const [];
+  if (s.contains('://')) return [normalizeServerUrl(s)];
+  return [normalizeServerUrl('https://$s'), normalizeServerUrl('http://$s')];
 }
 
 /// Accepts "192.168.0.2:8096", "jellyfin.example.com" or a full URL and

@@ -28,6 +28,80 @@ void main() {
     });
   });
 
+  group('redirects', () {
+    test('a sign-in POST follows nginx http -> https 308 with its body', () async {
+      final seen = <String>[];
+      final mock = MockClient((req) async {
+        seen.add('${req.method} ${req.url} ${req.body}');
+        if (req.url.scheme == 'http') {
+          return http.Response('', 308, headers: {'location': 'https://${req.url.host}${req.url.path}'});
+        }
+        return http.Response(
+          jsonEncode({
+            'AccessToken': 't0k',
+            'ServerId': 'srv',
+            'User': {'Id': 'u9', 'Name': 'andy'},
+          }),
+          200,
+          headers: {'content-type': 'application/json'},
+        );
+      });
+      final auth = EmbyFamilyAuth(client, Api(mock));
+      const probe = EmbyFamilyProbe(
+        kind: ServerKind.jellyfin,
+        baseUrl: 'http://andyfin.example',
+        serverName: 'Andyfin',
+        serverId: 'srv',
+        version: '12.4.0',
+      );
+      final account = await auth.signIn(probe, 'andy', 'pw');
+      expect(account.token, 't0k');
+      expect(seen.last, startsWith('POST https://andyfin.example/Users/AuthenticateByName'));
+      expect(seen.last, contains('"Pw":"pw"'));
+    });
+
+    test('never follows a redirect to another host', () async {
+      final mock = MockClient((req) async => http.Response('', 302, headers: {'location': 'https://evil.example/x'}));
+      expect(
+        () => Api(mock).get(Uri.parse('https://media.example/System/Info/Public')),
+        throwsA(isA<ApiException>().having((e) => e.message, 'message', contains('evil.example'))),
+      );
+    });
+
+    test('probe tries https first and saves the address that answered', () async {
+      final mock = MockClient((req) async {
+        if (req.url.scheme == 'http') {
+          return http.Response('', 308, headers: {'location': 'https://${req.url.host}${req.url.path}'});
+        }
+        return http.Response(
+          jsonEncode({'Id': 'abc', 'ServerName': 'Andyfin', 'ProductName': 'Jellyfin Server', 'Version': '12.4.0'}),
+          200,
+          headers: {'content-type': 'application/json'},
+        );
+      });
+      final auth = EmbyFamilyAuth(client, Api(mock));
+      expect((await auth.probe('andyfin.example')).baseUrl, 'https://andyfin.example');
+      expect((await auth.probe('http://andyfin.example/')).baseUrl, 'https://andyfin.example');
+    });
+
+    test('a non-JSON sign-in reply gives a readable error', () async {
+      final mock = MockClient(
+        (req) async => http.Response('<html>oops</html>', 200, headers: {'content-type': 'text/html'}),
+      );
+      const probe = EmbyFamilyProbe(
+        kind: ServerKind.jellyfin,
+        baseUrl: 'https://x.example',
+        serverName: 'X',
+        serverId: 's',
+        version: '',
+      );
+      expect(
+        () => EmbyFamilyAuth(client, Api(mock)).signIn(probe, 'a', 'b'),
+        throwsA(isA<ApiException>().having((e) => e.message, 'message', contains('sign-in'))),
+      );
+    });
+  });
+
   group('Jellyfin', () {
     final server = EmbyFamilyServer(account(ServerKind.jellyfin, 'http://jf:8096'), client);
 
@@ -97,6 +171,8 @@ void main() {
 
     test('probe tells Jellyfin and Emby apart', () async {
       final mock = MockClient((req) async {
+        // A LAN server with no TLS: https fails, plain http answers.
+        if (req.url.scheme == 'https') throw const SocketLikeError();
         if (req.url.path == '/System/Info/Public') return http.Response('nope', 404);
         return http.Response(
           jsonEncode({'Id': 'abc', 'ServerName': 'Embee', 'Version': '4.9'}),
@@ -184,4 +260,11 @@ void main() {
       expect(session.url, 'https://plex:32400/library/parts/9/file.mkv?X-Plex-Token=tok');
     });
   });
+}
+
+class SocketLikeError implements Exception {
+  const SocketLikeError();
+
+  @override
+  String toString() => 'Connection refused';
 }

@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Mediafy
+GenericName=Media player
+Comment=Plex, Jellyfin and Emby in one app
+Exec=@BUNDLE@/mediafy
+Icon=mediafy
+Terminal=false
+Categories=AudioVideo;Video;Player;
+StartupWMClass=com.andy.mediafy

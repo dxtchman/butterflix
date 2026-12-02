@@ -65,7 +65,7 @@ class EmbyFamilyServer implements MediaServer {
   Future<List<MediaLibrary>> libraries() async {
     final json = await _get(_jf ? '/UserViews' : '/Users/$_uid/Views', _user);
     final out = <MediaLibrary>[];
-    for (final v in jList(json as Map, 'Items').whereType<Map>()) {
+    for (final v in jList(expectMap(json, 'the library list'), 'Items').whereType<Map>()) {
       final type = jStr(v, 'CollectionType');
       final kind = switch (type) {
         'movies' => LibraryKind.movies,
@@ -152,13 +152,14 @@ class EmbyFamilyServer implements MediaServer {
       'Fields': _fields,
       'EnableImageTypes': _imageTypes,
       'ImageTypeLimit': 1,
-    }) as Map;
-    return Paged(_items(json), jInt(json, 'TotalRecordCount') ?? 0);
+    });
+    final page = expectMap(json, 'the library request');
+    return Paged(_items(page), jInt(page, 'TotalRecordCount') ?? 0);
   }
 
   @override
   Future<MediaItem> item(String id) async =>
-      parseItem(await _get(_jf ? '/Items/$id' : '/Users/$_uid/Items/$id', _user) as Map);
+      parseItem(expectMap(await _get(_jf ? '/Items/$id' : '/Users/$_uid/Items/$id', _user), 'the item request'));
 
   @override
   Future<List<MediaItem>> children(MediaItem parent) async {
@@ -349,26 +350,39 @@ class EmbyFamilyAuth {
   final Api _api;
 
   Future<EmbyFamilyProbe> probe(String input) async {
-    final root = normalizeServerUrl(input);
-    if (root.isEmpty) throw ApiException('Enter the server address.');
-    ApiException? lastError;
-    for (final base in [root, '$root/emby']) {
-      try {
-        final info = await _api.get(Uri.parse('$base/System/Info/Public'), timeout: const Duration(seconds: 8));
-        if (info is! Map || info['Id'] == null) continue;
-        final product = jStr(info, 'ProductName') ?? '';
-        return EmbyFamilyProbe(
-          kind: product.toLowerCase().contains('jellyfin') ? ServerKind.jellyfin : ServerKind.emby,
-          baseUrl: base,
-          serverName: jStr(info, 'ServerName') ?? 'Media server',
-          serverId: jStr(info, 'Id')!,
-          version: jStr(info, 'Version') ?? '',
-        );
-      } on ApiException catch (e) {
-        lastError = e;
+    final roots = serverUrlCandidates(input);
+    if (roots.isEmpty) throw ApiException('Enter the server address.');
+    ApiException? firstError;
+    for (final root in roots) {
+      for (final base in [root, '$root/emby']) {
+        try {
+          final reply = await _api.fetch(
+            'GET',
+            Uri.parse('$base/System/Info/Public'),
+            timeout: const Duration(seconds: 8),
+          );
+          final info = reply.body;
+          if (info is! Map || info['Id'] == null) continue;
+          // Keep the address that actually answered, so a server that
+          // redirects http to https is saved as https.
+          final path = reply.url.path;
+          final suffix = path.endsWith('/System/Info/Public')
+              ? path.substring(0, path.length - '/System/Info/Public'.length)
+              : '';
+          final product = jStr(info, 'ProductName') ?? '';
+          return EmbyFamilyProbe(
+            kind: product.toLowerCase().contains('jellyfin') ? ServerKind.jellyfin : ServerKind.emby,
+            baseUrl: '${reply.url.origin}$suffix',
+            serverName: jStr(info, 'ServerName') ?? 'Media server',
+            serverId: jStr(info, 'Id')!,
+            version: jStr(info, 'Version') ?? '',
+          );
+        } on ApiException catch (e) {
+          firstError ??= e;
+        }
       }
     }
-    throw lastError ?? ApiException("That address doesn't look like a Jellyfin or Emby server.");
+    throw firstError ?? ApiException("That address doesn't look like a Jellyfin or Emby server.");
   }
 
   Map<String, String> _headers(ServerKind kind) => EmbyFamilyServer.authHeaders(kind, client, null);
@@ -379,7 +393,7 @@ class EmbyFamilyAuth {
       headers: _headers(server.kind),
       body: {'Username': username, 'Pw': password},
     );
-    return _account(server, json as Map);
+    return _account(server, expectMap(json, 'the sign-in'));
   }
 
   Future<bool> quickConnectEnabled(EmbyFamilyProbe server) async {
@@ -392,24 +406,29 @@ class EmbyFamilyAuth {
   }
 
   Future<QuickConnectCode> startQuickConnect(EmbyFamilyProbe server) async {
-    final json =
-        await _api.post(Uri.parse('${server.baseUrl}/QuickConnect/Initiate'), headers: _headers(server.kind)) as Map;
+    final json = expectMap(
+      await _api.post(Uri.parse('${server.baseUrl}/QuickConnect/Initiate'), headers: _headers(server.kind)),
+      'Quick Connect',
+    );
     return QuickConnectCode(jStr(json, 'Code')!, jStr(json, 'Secret')!);
   }
 
   /// Returns the account once the code has been approved, otherwise null.
   Future<ServerAccount?> checkQuickConnect(EmbyFamilyProbe server, QuickConnectCode code) async {
-    final state = await _api.get(
-      buildUri(server.baseUrl, '/QuickConnect/Connect', {'secret': code.secret}),
-      headers: _headers(server.kind),
-    ) as Map;
+    final state = expectMap(
+      await _api.get(
+        buildUri(server.baseUrl, '/QuickConnect/Connect', {'secret': code.secret}),
+        headers: _headers(server.kind),
+      ),
+      'Quick Connect',
+    );
     if (state['Authenticated'] != true) return null;
     final json = await _api.post(
       Uri.parse('${server.baseUrl}/Users/AuthenticateWithQuickConnect'),
       headers: _headers(server.kind),
       body: {'Secret': code.secret},
     );
-    return _account(server, json as Map);
+    return _account(server, expectMap(json, 'the sign-in'));
   }
 
   ServerAccount _account(EmbyFamilyProbe server, Map json) {

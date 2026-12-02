@@ -297,8 +297,7 @@ class _HomeHeroState extends State<HomeHero> {
 /// default centring.
 Widget _leftSwitcher(Widget child) => AnimatedSwitcher(
   duration: const Duration(milliseconds: 500),
-  layoutBuilder: (current, previous) =>
-      Stack(alignment: Alignment.bottomLeft, children: [...previous, ?current]),
+  layoutBuilder: (current, previous) => Stack(alignment: Alignment.bottomLeft, children: [...previous, ?current]),
   child: child,
 );
 
