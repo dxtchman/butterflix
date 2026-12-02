@@ -115,6 +115,32 @@ class PlexServer implements MediaServer {
     return i >= 0 && i + 1 < leaves.length ? leaves[i + 1] : null;
   }
 
+  // Plex Live TV runs through plex.tv's EPG service; not supported yet.
+  @override
+  Future<List<LiveChannel>> liveChannels() async => const [];
+
+  @override
+  Future<List<LiveProgram>> guide(DateTime from, DateTime to) async => const [];
+
+  @override
+  Future<PlaybackSession> playChannel(LiveChannel channel) async =>
+      throw ApiException('Plex Live TV is not supported yet.');
+
+  @override
+  Future<void> stopLive(PlaybackSession session) async {}
+
+  @override
+  Future<List<MediaItem>> recordings() async => const [];
+
+  @override
+  Future<List<RecordingTimer>> timers() async => const [];
+
+  @override
+  Future<void> record(LiveProgram program) async => throw ApiException('Plex DVR is not supported yet.');
+
+  @override
+  Future<void> cancelTimer(RecordingTimer timer) async {}
+
   @override
   Future<List<GenreRef>> genres() async {
     // Plex keeps genres per library; fold them into one entry per name.

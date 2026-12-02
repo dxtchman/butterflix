@@ -268,6 +268,172 @@ class EmbyFamilyServer implements MediaServer {
     return i >= 0 && i + 1 < list.length ? list[i + 1] : null;
   }
 
+  // ------------------------------------------------------------- live TV
+
+  DateTime? _date(Map m, String k) => DateTime.tryParse(jStr(m, k) ?? '')?.toLocal();
+
+  LiveProgram _program(Map p) => LiveProgram(
+    accountId: account.id,
+    id: jStr(p, 'Id') ?? '',
+    channelId: jStr(p, 'ChannelId') ?? '',
+    title: jStr(p, 'Name') ?? '',
+    episodeTitle: jStr(p, 'EpisodeTitle'),
+    overview: jStr(p, 'Overview'),
+    start: _date(p, 'StartDate') ?? DateTime.now(),
+    end: _date(p, 'EndDate') ?? DateTime.now(),
+    isMovie: p['IsMovie'] == true,
+    isSeries: p['IsSeries'] == true,
+    timerId: jStr(p, 'TimerId'),
+    imageUrl: _image(jStr(p, 'Id'), 'Primary', jStr(jMap(p, 'ImageTags'), 'Primary'), 480),
+  );
+
+  @override
+  Future<List<LiveChannel>> liveChannels() async {
+    final dynamic json;
+    try {
+      json = await _get('/LiveTv/Channels', {
+        'userId': _uid,
+        'addCurrentProgram': true,
+        'enableImages': true,
+        'sortBy': 'SortName',
+        'Fields': 'Overview',
+      });
+    } on ApiException catch (e) {
+      if (e.status == 404) return const []; // Live TV not set up
+      rethrow;
+    }
+    return [
+      for (final c in jList(expectMap(json, 'channels'), 'Items').whereType<Map>())
+        LiveChannel(
+          accountId: account.id,
+          id: jStr(c, 'Id') ?? '',
+          name: jStr(c, 'Name') ?? 'Channel',
+          number: jStr(c, 'ChannelNumber') ?? jStr(c, 'Number'),
+          logoUrl: _image(jStr(c, 'Id'), 'Primary', jStr(jMap(c, 'ImageTags'), 'Primary'), 200),
+          current: c['CurrentProgram'] is Map ? _program(c['CurrentProgram'] as Map) : null,
+          serverName: account.serverName,
+        ),
+    ];
+  }
+
+  @override
+  Future<List<LiveProgram>> guide(DateTime from, DateTime to) async {
+    final json = await _get('/LiveTv/Programs', {
+      'userId': _uid,
+      'minEndDate': from.toUtc().toIso8601String(),
+      'maxStartDate': to.toUtc().toIso8601String(),
+      'sortBy': 'StartDate',
+      'enableImages': true,
+      'Fields': 'Overview',
+      'limit': 2000,
+    });
+    return [for (final p in jList(expectMap(json, 'the guide'), 'Items').whereType<Map>()) _program(p)];
+  }
+
+  @override
+  Future<PlaybackSession> playChannel(LiveChannel channel) async {
+    final session = ClientInfo.newId();
+    // Ask the server to tune the channel; libmpv plays whatever it sends.
+    final info = expectMap(
+      await _api.post(
+        _u('/Items/${channel.id}/PlaybackInfo', {'userId': _uid, 'autoOpenLiveStream': true}),
+        headers: _headers,
+        body: {
+          'AutoOpenLiveStream': true,
+          'EnableDirectPlay': true,
+          'EnableDirectStream': true,
+          'DeviceProfile': {
+            'MaxStreamingBitrate': 200000000,
+            'DirectPlayProfiles': [
+              {'Type': 'Video'},
+            ],
+            'TranscodingProfiles': [
+              {'Type': 'Video', 'Container': 'ts', 'Protocol': 'hls', 'VideoCodec': 'h264', 'AudioCodec': 'aac'},
+            ],
+          },
+        },
+      ),
+      'tuning the channel',
+    );
+    final source = jList(info, 'MediaSources').whereType<Map>().firstOrNull;
+    if (source == null) throw ApiException("The server couldn't tune ${channel.name}.");
+    final liveId = jStr(source, 'LiveStreamId');
+    final transcode = jStr(source, 'TranscodingUrl');
+    final direct = source['SupportsDirectStream'] != false;
+    final url = direct || transcode == null
+        ? _u('/Videos/${channel.id}/stream', {
+            'static': true,
+            'mediaSourceId': jStr(source, 'Id'),
+            'liveStreamId': liveId,
+            'playSessionId': session,
+            if (CoreConfig.browser) (_jf ? 'ApiKey' : 'api_key'): account.token,
+          }).toString()
+        : '${account.baseUrl}$transcode';
+    final item = MediaItem(accountId: account.id, id: channel.id, type: MediaType.video, title: channel.name);
+    return PlaybackSession(
+      item: item,
+      url: url,
+      headers: _headers,
+      start: Duration.zero,
+      sessionId: session,
+      liveStreamId: liveId,
+    );
+  }
+
+  @override
+  Future<void> stopLive(PlaybackSession session) async {
+    final id = session.liveStreamId;
+    if (id == null) return;
+    await _api.post(_u('/LiveStreams/Close', {'liveStreamId': id}), headers: _headers);
+  }
+
+  @override
+  Future<List<MediaItem>> recordings() async {
+    try {
+      return _items(
+        await _get('/LiveTv/Recordings', {'userId': _uid, 'Fields': _fields, 'EnableImageTypes': _imageTypes}),
+      );
+    } on ApiException catch (e) {
+      if (e.status == 404) return const [];
+      rethrow;
+    }
+  }
+
+  @override
+  Future<List<RecordingTimer>> timers() async {
+    final dynamic json;
+    try {
+      json = await _get('/LiveTv/Timers');
+    } on ApiException catch (e) {
+      if (e.status == 404) return const [];
+      rethrow;
+    }
+    return [
+      for (final t in jList(expectMap(json, 'timers'), 'Items').whereType<Map>())
+        RecordingTimer(
+          accountId: account.id,
+          id: jStr(t, 'Id') ?? '',
+          title: jStr(t, 'Name') ?? 'Recording',
+          programId: jStr(t, 'ProgramId'),
+          channelName: jStr(t, 'ChannelName'),
+          start: _date(t, 'StartDate') ?? DateTime.now(),
+          end: _date(t, 'EndDate') ?? DateTime.now(),
+          status: jStr(t, 'Status'),
+        ),
+    ];
+  }
+
+  @override
+  Future<void> record(LiveProgram program) async {
+    // The server fills in padding, keep-until etc. from its defaults.
+    final defaults = expectMap(await _get('/LiveTv/Timers/Defaults', {'programId': program.id}), 'timer defaults');
+    await _api.post(_u('/LiveTv/Timers'), headers: _headers, body: defaults);
+  }
+
+  @override
+  Future<void> cancelTimer(RecordingTimer timer) async =>
+      _api.delete(_u('/LiveTv/Timers/${timer.id}'), headers: _headers);
+
   @override
   Future<List<GenreRef>> genres() async {
     final json = await _get('/Genres', {
@@ -495,7 +661,7 @@ class EmbyFamilyServer implements MediaServer {
       'Episode' => MediaType.episode,
       'BoxSet' => MediaType.collection,
       'Folder' || 'CollectionFolder' || 'UserView' => MediaType.folder,
-      'Video' || 'MusicVideo' || 'Trailer' => MediaType.video,
+      'Video' || 'MusicVideo' || 'Trailer' || 'Recording' => MediaType.video,
       'MusicAlbum' => MediaType.album,
       'MusicArtist' => MediaType.artist,
       'Audio' => MediaType.track,

@@ -333,6 +333,36 @@ final genreItemsProvider = FutureProvider.autoDispose.family<List<MediaItem>, St
   return ref.watch(contentFilterProvider).apply(mergeAcrossServers(lists.expand((l) => l)));
 });
 
+// ---------------------------------------------------------------- live TV
+
+/// Channels from every server that has Live TV (empty when none do).
+final liveChannelsProvider = FutureProvider<List<LiveChannel>>((ref) async {
+  final servers = ref.watch(serversProvider).values;
+  final lists = await Future.wait(servers.map((s) => s.liveChannels().catchError((Object _) => <LiveChannel>[])));
+  return lists.expand((l) => l).toList();
+});
+
+/// Guide from now (minus half an hour) to six hours ahead.
+final guideProvider = FutureProvider.autoDispose<List<LiveProgram>>((ref) async {
+  final servers = ref.watch(serversProvider).values;
+  final now = DateTime.now();
+  final from = now.subtract(const Duration(minutes: 30)), to = now.add(const Duration(hours: 6));
+  final lists = await Future.wait(servers.map((s) => s.guide(from, to).catchError((Object _) => <LiveProgram>[])));
+  return lists.expand((l) => l).toList();
+});
+
+final recordingsProvider = FutureProvider.autoDispose<List<MediaItem>>((ref) async {
+  final servers = ref.watch(serversProvider).values;
+  final lists = await Future.wait(servers.map((s) => s.recordings().catchError((Object _) => <MediaItem>[])));
+  return lists.expand((l) => l).toList();
+});
+
+final timersProvider = FutureProvider.autoDispose<List<RecordingTimer>>((ref) async {
+  final servers = ref.watch(serversProvider).values;
+  final lists = await Future.wait(servers.map((s) => s.timers().catchError((Object _) => <RecordingTimer>[])));
+  return lists.expand((l) => l).toList()..sort((a, b) => a.start.compareTo(b.start));
+});
+
 final librariesProvider = FutureProvider<List<MediaLibrary>>((ref) async {
   final servers = ref.watch(serversProvider).values;
   final lists = await Future.wait(servers.map((s) => s.libraries().catchError((Object _) => <MediaLibrary>[])));

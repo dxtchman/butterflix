@@ -433,6 +433,7 @@ class PlaybackSession {
     required this.sessionId,
     this.versions = const [],
     this.versionId,
+    this.liveStreamId,
   });
 
   final MediaItem item;
@@ -446,6 +447,95 @@ class PlaybackSession {
 
   /// The one being played.
   final String? versionId;
+
+  /// Live TV: the tuner stream the server opened (closed on stop).
+  final String? liveStreamId;
+}
+
+/// A Live TV channel.
+class LiveChannel {
+  const LiveChannel({
+    required this.accountId,
+    required this.id,
+    required this.name,
+    this.number,
+    this.logoUrl,
+    this.current,
+    this.serverName = '',
+  });
+
+  final String accountId;
+  final String id;
+  final String name;
+  final String? number;
+  final String? logoUrl;
+  final LiveProgram? current;
+  final String serverName;
+
+  String get key => '$accountId/$id';
+}
+
+/// A programme in the guide.
+class LiveProgram {
+  const LiveProgram({
+    required this.accountId,
+    required this.id,
+    required this.channelId,
+    required this.title,
+    required this.start,
+    required this.end,
+    this.episodeTitle,
+    this.overview,
+    this.isMovie = false,
+    this.isSeries = false,
+    this.timerId,
+    this.imageUrl,
+  });
+
+  final String accountId;
+  final String id;
+  final String channelId;
+  final String title;
+  final DateTime start;
+  final DateTime end;
+  final String? episodeTitle;
+  final String? overview;
+  final bool isMovie;
+  final bool isSeries;
+
+  /// Set when a recording is scheduled.
+  final String? timerId;
+  final String? imageUrl;
+
+  bool isOnAt(DateTime t) => !t.isBefore(start) && t.isBefore(end);
+
+  double progressAt(DateTime t) {
+    final total = end.difference(start).inSeconds;
+    return total <= 0 ? 0 : (t.difference(start).inSeconds / total).clamp(0.0, 1.0);
+  }
+}
+
+/// A scheduled (or running) recording.
+class RecordingTimer {
+  const RecordingTimer({
+    required this.accountId,
+    required this.id,
+    required this.title,
+    required this.start,
+    required this.end,
+    this.programId,
+    this.channelName,
+    this.status,
+  });
+
+  final String accountId;
+  final String id;
+  final String title;
+  final DateTime start;
+  final DateTime end;
+  final String? programId;
+  final String? channelName;
+  final String? status;
 }
 
 /// One file / media source of a title.

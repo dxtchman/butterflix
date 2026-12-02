@@ -280,4 +280,38 @@ void main() {
     expect(find.byTooltip('Back'), findsWidgets, reason: 'Enter on a focused card opened its details');
     expect(tester.takeException(), isNull);
   });
+
+  testWidgets('Live TV: channels on now, guide, record a programme', (tester) async {
+    await boot(tester, theme: 'cinema', size: const Size(1440, 900));
+    await tester.tap(find.text('Just looking? Try the demo library'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 500));
+    await tester.tap(find.text('Live TV').first);
+    await tester.pump(const Duration(milliseconds: 500));
+    expect(find.text('Mediafy News'), findsOneWidget);
+    expect(find.text('Cinema Classics'), findsOneWidget);
+
+    await tester.tap(find.text('Guide'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    await tester.pump(const Duration(milliseconds: 300));
+    // The second programme on the Nature channel is still to come, so it
+    // can be recorded.
+    const nature = ['Ocean Worlds', 'The Long Migration', 'Night Hunters', 'Wild Coasts'];
+    final cells = find.byWidgetPredicate((w) => w is Text && nature.contains(w.data));
+    expect(cells, findsWidgets);
+    await tester.tap(cells.evaluate().length > 1 ? cells.at(1) : cells.first);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+    await tester.tap(find.text('Record'));
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 1)); // the sheet closes
+    expect(find.textContaining('Recording "'), findsOneWidget, reason: 'confirmation shown');
+    await tester.tap(find.text('Recordings'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(find.text('Scheduled'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
 }

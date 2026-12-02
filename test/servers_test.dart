@@ -408,6 +408,82 @@ void main() {
       expect(tv.versions.first.hdr, 'Dolby Vision');
     });
   });
+
+  group('live TV', () {
+    http.Response json(Object body) =>
+        http.Response(jsonEncode(body), 200, headers: {'content-type': 'application/json'});
+
+    test('Jellyfin channels, guide, tuning, closing and recording', () async {
+      final seen = <String>[];
+      final mock = MockClient((req) async {
+        seen.add('${req.method} ${req.url.path}');
+        switch (req.url.path) {
+          case '/LiveTv/Channels':
+            return json({
+              'Items': [
+                {
+                  'Id': 'c1',
+                  'Name': 'News',
+                  'ChannelNumber': '4.1',
+                  'CurrentProgram': {
+                    'Id': 'p1',
+                    'ChannelId': 'c1',
+                    'Name': 'Evening Report',
+                    'StartDate': '2026-12-01T18:00:00Z',
+                    'EndDate': '2026-12-01T19:00:00Z',
+                  },
+                },
+              ],
+            });
+          case '/LiveTv/Programs':
+            return json({
+              'Items': [
+                {
+                  'Id': 'p2',
+                  'ChannelId': 'c1',
+                  'Name': 'Late Show',
+                  'StartDate': '2026-12-01T19:00:00Z',
+                  'EndDate': '2026-12-01T20:00:00Z',
+                  'TimerId': 't9',
+                },
+              ],
+            });
+          case '/Items/c1/PlaybackInfo':
+            return json({
+              'MediaSources': [
+                {'Id': 'ms1', 'LiveStreamId': 'live-42', 'SupportsDirectStream': true},
+              ],
+            });
+          case '/LiveTv/Timers/Defaults':
+            return json({'ProgramId': req.url.queryParameters['programId'], 'PrePaddingSeconds': 60});
+          default:
+            return http.Response('', 204);
+        }
+      });
+      final s = EmbyFamilyServer(account(ServerKind.jellyfin, 'http://jf'), client, Api(mock));
+      final channels = await s.liveChannels();
+      expect(channels.single.number, '4.1');
+      expect(channels.single.current?.title, 'Evening Report');
+      final guide = await s.guide(DateTime(2026, 12, 1, 18), DateTime(2026, 12, 1, 22));
+      expect(guide.single.timerId, 't9');
+
+      final session = await s.playChannel(channels.single);
+      expect(session.liveStreamId, 'live-42');
+      expect(Uri.parse(session.url).queryParameters['liveStreamId'], 'live-42');
+      await s.stopLive(session);
+      expect(seen, contains('POST /LiveStreams/Close'));
+
+      await s.record(guide.single);
+      expect(seen.sublist(seen.length - 2), ['GET /LiveTv/Timers/Defaults', 'POST /LiveTv/Timers']);
+    });
+
+    test('no Live TV on the server means no channels, not an error', () async {
+      final mock = MockClient((req) async => http.Response('', 404));
+      final s = EmbyFamilyServer(account(ServerKind.jellyfin, 'http://jf'), client, Api(mock));
+      expect(await s.liveChannels(), isEmpty);
+      expect(await s.timers(), isEmpty);
+    });
+  });
 }
 
 class SocketLikeError implements Exception {

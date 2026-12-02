@@ -11,18 +11,61 @@ import 'common.dart';
 import 'genres_screen.dart';
 import 'home_screen.dart';
 import 'library_screen.dart';
+import 'live_tv_screen.dart';
 import 'profiles_screen.dart';
 import 'search_screen.dart';
 import 'settings_screen.dart';
 import 'sign_in_screen.dart';
 import 'theme_picker.dart';
 
-const _destinations = [
-  (icon: Icons.auto_awesome_outlined, selected: Icons.auto_awesome, label: 'For You'),
-  (icon: Icons.video_library_outlined, selected: Icons.video_library_rounded, label: 'Library'),
-  (icon: Icons.category_outlined, selected: Icons.category_rounded, label: 'Genres'),
-  (icon: Icons.search_rounded, selected: Icons.search_rounded, label: 'Search'),
-  (icon: Icons.settings_outlined, selected: Icons.settings_rounded, label: 'Settings'),
+typedef _Dest = ({String id, IconData icon, IconData selected, String label, Widget page});
+
+/// The tabs. Live TV only appears when one of the profile's servers has
+/// channels.
+List<_Dest> _destinationsFor({required bool liveTv}) => [
+  (
+    id: 'home',
+    icon: Icons.auto_awesome_outlined,
+    selected: Icons.auto_awesome,
+    label: 'For You',
+    page: const HomeScreen(),
+  ),
+  (
+    id: 'library',
+    icon: Icons.video_library_outlined,
+    selected: Icons.video_library_rounded,
+    label: 'Library',
+    page: const LibraryScreen(),
+  ),
+  (
+    id: 'genres',
+    icon: Icons.category_outlined,
+    selected: Icons.category_rounded,
+    label: 'Genres',
+    page: const GenresScreen(),
+  ),
+  if (liveTv)
+    (
+      id: 'live',
+      icon: Icons.live_tv_outlined,
+      selected: Icons.live_tv_rounded,
+      label: 'Live TV',
+      page: const LiveTvScreen(),
+    ),
+  (
+    id: 'search',
+    icon: Icons.search_rounded,
+    selected: Icons.search_rounded,
+    label: 'Search',
+    page: const SearchScreen(),
+  ),
+  (
+    id: 'settings',
+    icon: Icons.settings_outlined,
+    selected: Icons.settings_rounded,
+    label: 'Settings',
+    page: const SettingsScreen(),
+  ),
 ];
 
 /// Picks the welcome screen or the main app, and lays out navigation the
@@ -36,13 +79,21 @@ class AppShell extends ConsumerStatefulWidget {
 }
 
 class _AppShellState extends ConsumerState<AppShell> {
-  int _tab = 0;
+  /// The open tab, by id: Live TV appears once channels load, which shifts
+  /// positions, and the open tab must not jump when that happens.
+  String _tabId = 'home';
+
+  int get _tab {
+    final i = _destinations.indexWhere((d) => d.id == _tabId);
+    return i < 0 ? 0 : i;
+  }
 
   /// True once the current page has scrolled away from the top, so the
   /// overlay bars can gain a solid / frosted backing.
   bool _scrolled = false;
 
-  static const _pages = [HomeScreen(), LibraryScreen(), GenresScreen(), SearchScreen(), SettingsScreen()];
+  List<_Dest> get _destinations =>
+      _destinationsFor(liveTv: (ref.watch(liveChannelsProvider).value ?? const []).isNotEmpty);
 
   @override
   Widget build(BuildContext context) {
@@ -63,8 +114,8 @@ class _AppShellState extends ConsumerState<AppShell> {
     );
   }
 
-  void _go(int i) => setState(() {
-    _tab = i;
+  void _goTo(String id) => setState(() {
+    _tabId = id;
     _scrolled = false;
   });
 
@@ -78,13 +129,17 @@ class _AppShellState extends ConsumerState<AppShell> {
 
   Widget _shell(BuildContext context) {
     final look = context.look;
+    // One snapshot of the tabs per build: a tap is resolved against the list
+    // the bar was drawn with, even if Live TV appears a moment later.
+    final dests = _destinations;
+    void go(int i) => _goTo(dests[i].id);
     final body = NotificationListener<ScrollUpdateNotification>(
       onNotification: _onScroll,
       // A new profile gets fresh pages: nothing from the last person's
       // library, search or scroll position carries over.
       child: KeyedSubtree(
         key: ValueKey(ref.watch(activeProfileProvider).id),
-        child: IndexedStack(index: _tab, children: _pages),
+        child: IndexedStack(index: _tab, children: [for (final d in dests) d.page]),
       ),
     );
 
@@ -95,10 +150,10 @@ class _AppShellState extends ConsumerState<AppShell> {
         body: LookBackground(child: body),
         bottomNavigationBar: NavigationBar(
           selectedIndex: _tab,
-          onDestinationSelected: _go,
+          onDestinationSelected: go,
           labelBehavior: NavigationDestinationLabelBehavior.alwaysShow,
           destinations: [
-            for (final d in _destinations)
+            for (final d in dests)
               NavigationDestination(icon: Icon(d.icon), selectedIcon: Icon(d.selected), label: d.label),
           ],
         ),
@@ -113,7 +168,7 @@ class _AppShellState extends ConsumerState<AppShell> {
             children: [
               NavigationRail(
                 selectedIndex: _tab,
-                onDestinationSelected: _go,
+                onDestinationSelected: go,
                 labelType: NavigationRailLabelType.all,
                 minWidth: 88,
                 leading: const Padding(padding: EdgeInsets.only(top: 12, bottom: 24), child: MediafyWordmark(size: 20)),
@@ -124,7 +179,7 @@ class _AppShellState extends ConsumerState<AppShell> {
                   ),
                 ),
                 destinations: [
-                  for (final d in _destinations)
+                  for (final d in dests)
                     NavigationRailDestination(icon: Icon(d.icon), selectedIcon: Icon(d.selected), label: Text(d.label)),
                 ],
               ),
@@ -135,13 +190,13 @@ class _AppShellState extends ConsumerState<AppShell> {
             context,
             body,
             height: 68,
-            bar: _CinemaBar(tab: _tab, onTap: _go, scrolled: _scrolled),
+            bar: _CinemaBar(tab: _tab, onTap: go, scrolled: _scrolled, destinations: dests),
           ),
           NavStyle.pillBar => _overlayBar(
             context,
             body,
             height: 84,
-            bar: _GlassBar(tab: _tab, onTap: _go, scrolled: _scrolled),
+            bar: _GlassBar(tab: _tab, onTap: go, scrolled: _scrolled, destinations: dests),
           ),
         },
       ),
@@ -224,11 +279,14 @@ class _GlassBacking extends StatelessWidget {
 }
 
 class _CinemaBar extends StatelessWidget {
-  const _CinemaBar({required this.tab, required this.onTap, required this.scrolled});
+  const _CinemaBar({required this.tab, required this.onTap, required this.scrolled, required this.destinations});
 
   final int tab;
   final ValueChanged<int> onTap;
   final bool scrolled;
+  final List<_Dest> destinations;
+
+  int _indexOf(String id) => destinations.indexWhere((d) => d.id == id);
 
   @override
   Widget build(BuildContext context) {
@@ -250,28 +308,29 @@ class _CinemaBar extends StatelessWidget {
           children: [
             const MediafyWordmark(size: 26),
             const SizedBox(width: 40),
-            for (var i = 0; i < 3; i++)
-              TextButton(
-                onPressed: () => onTap(i),
-                child: Text(
-                  _destinations[i].label,
-                  style: TextStyle(
-                    color: i == tab ? look.text : look.textDim,
-                    fontWeight: i == tab ? FontWeight.w700 : FontWeight.w500,
-                    fontSize: 15,
+            for (final (i, d) in destinations.indexed)
+              if (d.id != 'search' && d.id != 'settings')
+                TextButton(
+                  onPressed: () => onTap(i),
+                  child: Text(
+                    d.label,
+                    style: TextStyle(
+                      color: i == tab ? look.text : look.textDim,
+                      fontWeight: i == tab ? FontWeight.w700 : FontWeight.w500,
+                      fontSize: 15,
+                    ),
                   ),
                 ),
-              ),
             const Spacer(),
             IconButton(
               tooltip: 'Search',
-              onPressed: () => onTap(3),
-              icon: Icon(Icons.search_rounded, color: tab == 3 ? look.text : look.textDim),
+              onPressed: () => onTap(_indexOf('search')),
+              icon: Icon(Icons.search_rounded, color: tab == _indexOf('search') ? look.text : look.textDim),
             ),
             IconButton(
               tooltip: 'Settings',
-              onPressed: () => onTap(4),
-              icon: Icon(Icons.settings_rounded, color: tab == 4 ? look.text : look.textDim),
+              onPressed: () => onTap(_indexOf('settings')),
+              icon: Icon(Icons.settings_rounded, color: tab == _indexOf('settings') ? look.text : look.textDim),
             ),
             const SizedBox(width: 8),
             const _ProfileButton(),
@@ -283,11 +342,12 @@ class _CinemaBar extends StatelessWidget {
 }
 
 class _GlassBar extends StatelessWidget {
-  const _GlassBar({required this.tab, required this.onTap, required this.scrolled});
+  const _GlassBar({required this.tab, required this.onTap, required this.scrolled, required this.destinations});
 
   final int tab;
   final ValueChanged<int> onTap;
   final bool scrolled;
+  final List<_Dest> destinations;
 
   @override
   Widget build(BuildContext context) {
@@ -304,8 +364,8 @@ class _GlassBar extends StatelessWidget {
             child: Row(
               mainAxisSize: MainAxisSize.min,
               children: [
-                for (var i = 0; i < _destinations.length; i++)
-                  _PillTab(label: _destinations[i].label, selected: i == tab, onTap: () => onTap(i)),
+                for (final (i, d) in destinations.indexed)
+                  _PillTab(label: d.label, selected: i == tab, onTap: () => onTap(i)),
               ],
             ),
           ),

@@ -463,6 +463,98 @@ class DemoServer implements MediaServer {
     return i >= 0 && i + 1 < all.length ? all[i + 1] : null;
   }
 
+  // ------------------------------------------------------------- live TV
+
+  static const _channelNames = [
+    ('1', 'Mediafy News', ['Morning Brief', 'World Today', 'Markets Hour', 'Evening Report']),
+    ('2', 'Nature One', ['Ocean Worlds', 'The Long Migration', 'Night Hunters', 'Wild Coasts']),
+    ('3', 'Cinema Classics', ['Glass Garden', 'Low Tide', 'Iron Valley', 'Last Train to Solenne']),
+    ('4', 'Kids Fun', ['Paper Planets', 'Puzzle Pals', 'Story Time', 'Space Cadets']),
+  ];
+  final _timers = <RecordingTimer>[];
+
+  List<LiveProgram> _programs(DateTime from, DateTime to) {
+    final out = <LiveProgram>[];
+    final dayStart = DateTime(from.year, from.month, from.day, from.hour).subtract(const Duration(hours: 1));
+    for (final (number, _, shows) in _channelNames) {
+      var t = dayStart;
+      var i = int.parse(number);
+      while (t.isBefore(to)) {
+        final length = Duration(minutes: number == '3' ? 120 : (i.isEven ? 60 : 30));
+        final end = t.add(length);
+        if (end.isAfter(from)) {
+          final id = 'p$number-${t.millisecondsSinceEpoch}';
+          out.add(
+            LiveProgram(
+              accountId: account.id,
+              id: id,
+              channelId: 'ch$number',
+              title: shows[i % shows.length],
+              start: t,
+              end: end,
+              isMovie: number == '3',
+              overview: 'A made-up programme for trying the guide.',
+              timerId: _timers.where((x) => x.programId == id).firstOrNull?.id,
+            ),
+          );
+        }
+        t = end;
+        i++;
+      }
+    }
+    return out;
+  }
+
+  @override
+  Future<List<LiveChannel>> liveChannels() async {
+    final now = DateTime.now();
+    final programs = _programs(now, now.add(const Duration(minutes: 1)));
+    return [
+      for (final (number, name, _) in _channelNames)
+        LiveChannel(
+          accountId: account.id,
+          id: 'ch$number',
+          name: name,
+          number: number,
+          serverName: account.serverName,
+          current: programs.where((p) => p.channelId == 'ch$number' && p.isOnAt(now)).firstOrNull,
+        ),
+    ];
+  }
+
+  @override
+  Future<List<LiveProgram>> guide(DateTime from, DateTime to) async => _programs(from, to);
+
+  @override
+  Future<PlaybackSession> playChannel(LiveChannel channel) async =>
+      throw ApiException('The demo library has no tuner. Add a Jellyfin or Emby server with Live TV to watch.');
+
+  @override
+  Future<void> stopLive(PlaybackSession session) async {}
+
+  @override
+  Future<List<MediaItem>> recordings() async => const [];
+
+  @override
+  Future<List<RecordingTimer>> timers() async => List.unmodifiable(_timers);
+
+  @override
+  Future<void> record(LiveProgram program) async => _timers.add(
+    RecordingTimer(
+      accountId: account.id,
+      id: 't${program.id}',
+      title: program.title,
+      programId: program.id,
+      channelName: _channelNames.firstWhere((c) => 'ch${c.$1}' == program.channelId).$2,
+      start: program.start,
+      end: program.end,
+      status: 'New',
+    ),
+  );
+
+  @override
+  Future<void> cancelTimer(RecordingTimer timer) async => _timers.removeWhere((t) => t.id == timer.id);
+
   @override
   Future<List<GenreRef>> genres() async {
     final names = {

@@ -47,6 +47,26 @@ abstract class MediaServer {
   /// The episode after this one (next season included), or null.
   Future<MediaItem?> nextEpisode(MediaItem episode);
 
+  // ---- Live TV and DVR (empty lists when the server has none)
+
+  Future<List<LiveChannel>> liveChannels();
+
+  /// Programmes starting before [to] and ending after [from].
+  Future<List<LiveProgram>> guide(DateTime from, DateTime to);
+
+  Future<PlaybackSession> playChannel(LiveChannel channel);
+
+  /// Frees the tuner when live playback stops.
+  Future<void> stopLive(PlaybackSession session);
+
+  Future<List<MediaItem>> recordings();
+
+  Future<List<RecordingTimer>> timers();
+
+  Future<void> record(LiveProgram program);
+
+  Future<void> cancelTimer(RecordingTimer timer);
+
   /// Genres used by movies and shows.
   Future<List<GenreRef>> genres();
 
