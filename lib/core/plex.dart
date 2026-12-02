@@ -251,10 +251,27 @@ class PlexServer implements MediaServer {
   }
 
   @override
-  Future<PlaybackSession> startPlayback(MediaItem item, {Duration start = Duration.zero}) async {
+  Future<PlaybackSession> startPlayback(
+    MediaItem item, {
+    Duration start = Duration.zero,
+    VersionPreference prefer = VersionPreference.best,
+    String? versionId,
+  }) async {
     final c = await _container('/library/metadata/${item.id}');
     final meta = jList(c, 'Metadata').whereType<Map>().firstOrNull;
-    final media = meta == null ? null : jList(meta, 'Media').whereType<Map>().firstOrNull;
+    final medias = meta == null ? const <Map>[] : jList(meta, 'Media').whereType<Map>().toList();
+    // Each Media is one version of the title.
+    final versions = [
+      for (final m in medias)
+        MediaVersion(
+          id: jStr(m, 'id') ?? '',
+          height: jInt(m, 'height'),
+          bitrate: jInt(m, 'bitrate') == null ? null : jInt(m, 'bitrate')! * 1000,
+          sizeBytes: jInt(jList(m, 'Part').whereType<Map>().firstOrNull ?? const {}, 'size'),
+        ),
+    ];
+    final chosen = versions.where((v) => v.id == versionId).firstOrNull ?? prefer.pick(versions);
+    final media = medias.where((m) => jStr(m, 'id') == chosen?.id).firstOrNull ?? medias.firstOrNull;
     final part = media == null ? null : jList(media, 'Part').whereType<Map>().firstOrNull;
     final key = part == null ? null : jStr(part, 'key');
     if (key == null) throw ApiException("Plex didn't return a playable file for this item.");
@@ -267,6 +284,8 @@ class PlexServer implements MediaServer {
       headers: _headers,
       start: start,
       sessionId: ClientInfo.newId(),
+      versions: versions,
+      versionId: chosen?.id,
     );
   }
 

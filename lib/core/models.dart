@@ -431,6 +431,8 @@ class PlaybackSession {
     required this.headers,
     required this.start,
     required this.sessionId,
+    this.versions = const [],
+    this.versionId,
   });
 
   final MediaItem item;
@@ -438,6 +440,70 @@ class PlaybackSession {
   final Map<String, String> headers;
   final Duration start;
   final String sessionId;
+
+  /// Every copy of this title on the server (4K remux, 1080p encode…).
+  final List<MediaVersion> versions;
+
+  /// The one being played.
+  final String? versionId;
+}
+
+/// One file / media source of a title.
+class MediaVersion {
+  const MediaVersion({required this.id, this.name, this.height, this.bitrate, this.sizeBytes, this.hdr});
+
+  final String id;
+  final String? name;
+  final int? height;
+
+  /// Bits per second.
+  final int? bitrate;
+  final int? sizeBytes;
+  final String? hdr;
+
+  String get label {
+    final res = height == null
+        ? null
+        : height! >= 2000
+        ? '4K'
+        : height! >= 1000
+        ? '1080p'
+        : height! >= 700
+        ? '720p'
+        : 'SD';
+    final parts = [
+      ?res,
+      ?hdr,
+      if (bitrate != null && bitrate! > 0) '${(bitrate! / 1e6).toStringAsFixed(bitrate! < 1e7 ? 1 : 0)} Mbps',
+      if (sizeBytes != null && sizeBytes! > 0) '${(sizeBytes! / 1e9).toStringAsFixed(1)} GB',
+    ];
+    if (parts.isEmpty) return name ?? 'Version';
+    return parts.join(' · ');
+  }
+}
+
+/// Which copy to play when a title has several.
+class VersionPreference {
+  const VersionPreference({this.maxHeight, this.smallest = false});
+
+  /// TV and desktop: the best copy.
+  static const best = VersionPreference();
+
+  /// Cap the resolution (phones: 1080).
+  final int? maxHeight;
+
+  /// On mobile data with data saving: the lightest copy.
+  final bool smallest;
+
+  MediaVersion? pick(List<MediaVersion> versions) {
+    if (versions.isEmpty) return null;
+    int h(MediaVersion v) => v.height ?? 0;
+    int b(MediaVersion v) => v.bitrate ?? 0;
+    final sorted = [...versions]..sort((x, y) => h(x) != h(y) ? h(x).compareTo(h(y)) : b(x).compareTo(b(y)));
+    if (smallest) return sorted.first;
+    final fitting = maxHeight == null ? sorted : sorted.where((v) => h(v) <= maxHeight! + 100).toList();
+    return fitting.isNotEmpty ? fitting.last : sorted.first;
+  }
 }
 
 enum PlaybackEvent { started, progress, paused, stopped }

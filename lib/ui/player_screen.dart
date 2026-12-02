@@ -8,6 +8,7 @@ import 'dart:async';
 // ignore: deprecated_member_use
 import 'package:flutter/material.dart' as fm;
 import 'package:flutter/foundation.dart';
+import 'package:connectivity_plus/connectivity_plus.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
@@ -86,6 +87,10 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
   bool _nightMode = false;
   double _speed = 1;
 
+  /// Position to report until mpv knows the real one (start, or where a
+  /// version switch picked up).
+  late Duration _floor = widget.start;
+
   PlaybackPrefs get _prefs => ref.read(playbackPrefsProvider);
 
   @override
@@ -102,7 +107,7 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
   Future<void> _begin() async {
     try {
       _server = serverOf(ref, widget.item.accountId);
-      final session = await _server!.startPlayback(widget.item, start: widget.start);
+      final session = await _server!.startPlayback(widget.item, start: widget.start, prefer: await _preference());
       if (!mounted) return;
       _session = session;
       await _player.open(
@@ -252,6 +257,80 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
         ),
       ),
     );
+  }
+
+  // ------------------------------------------------------------ versions
+
+  /// Best copy on TVs and computers; phones cap at 1080p; on mobile data
+  /// with data saving, the lightest copy.
+  Future<VersionPreference> _preference() async {
+    if (!_isMobile) return VersionPreference.best;
+    final size = MediaQuery.sizeOf(context);
+    final tv = size.shortestSide >= 700 && defaultTargetPlatform == TargetPlatform.android;
+    if (tv) return VersionPreference.best;
+    if (_prefs.dataSaver) {
+      try {
+        final net = await Connectivity().checkConnectivity();
+        final cellular =
+            net.contains(ConnectivityResult.mobile) &&
+            !net.contains(ConnectivityResult.wifi) &&
+            !net.contains(ConnectivityResult.ethernet);
+        if (cellular) return const VersionPreference(smallest: true);
+      } catch (_) {}
+    }
+    return const VersionPreference(maxHeight: 1080);
+  }
+
+  Future<void> _pickVersion() async {
+    final session = _session;
+    if (session == null) return;
+    final look = context.look;
+    await showModalBottomSheet<void>(
+      context: context,
+      showDragHandle: true,
+      builder: (sheet) => SafeArea(
+        child: ListView(
+          shrinkWrap: true,
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(20, 0, 20, 8),
+              child: Text('Version', style: Theme.of(sheet).textTheme.titleLarge),
+            ),
+            for (final v in session.versions)
+              ListTile(
+                title: Text(v.label),
+                subtitle: v.name == null ? null : Text(v.name!, style: TextStyle(color: look.textDim)),
+                trailing: v.id == session.versionId ? Icon(Icons.check_rounded, color: look.accent) : null,
+                onTap: () {
+                  Navigator.of(sheet).pop();
+                  if (v.id != session.versionId) _switchVersion(v);
+                },
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  /// Reopens the stream on another copy, keeping the position.
+  Future<void> _switchVersion(MediaVersion v) async {
+    final server = _server;
+    if (server == null) return;
+    final pos = _player.state.position;
+    _report(PlaybackEvent.stopped);
+    try {
+      final next = await server.startPlayback(widget.item, start: pos, versionId: v.id);
+      if (!mounted) return;
+      setState(() {
+        _session = next;
+        _floor = pos;
+        _tracksChosen = false;
+      });
+      await _player.open(Media(next.url, httpHeaders: next.headers, start: pos));
+      _report(PlaybackEvent.started);
+    } catch (e) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text("Couldn't switch: $e")));
+    }
   }
 
   // -------------------------------------------------------------- tracks
@@ -441,7 +520,7 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
     // Until the resume seek lands, mpv reports 0:00; don't let that wipe the
     // server's resume point.
     final now = _player.state.position;
-    final position = now == Duration.zero ? widget.start : now;
+    final position = now == Duration.zero ? _floor : now;
     server.report(session, event, position).catchError((Object e) {
       debugPrint('Progress report failed: $e');
     });
@@ -543,6 +622,7 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
       title,
       if (!item.isAudio) button('Audio', Icons.audiotrack_rounded, () => _pickTrack(subtitles: false)),
       if (!item.isAudio) button('Subtitles', Icons.closed_caption_rounded, () => _pickTrack(subtitles: true)),
+      if ((_session?.versions.length ?? 0) > 1) button('Version', Icons.high_quality_rounded, _pickVersion),
       button('Playback speed', Icons.speed_rounded, _pickSpeed, on: _speed != 1),
       if (!kIsWeb) button('Night mode', Icons.nightlight_round, _toggleNight, on: _nightMode),
       if (_next != null) button('Next episode', Icons.skip_next_rounded, () => _goNext(auto: false)),

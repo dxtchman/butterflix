@@ -357,6 +357,57 @@ void main() {
       expect((await s.nextEpisode(ep))?.id, 'ep2');
     });
   });
+
+  group('versions', () {
+    const uhd = MediaVersion(id: '4k', height: 2160, bitrate: 60000000, sizeBytes: 60000000000);
+    const fhd = MediaVersion(id: 'hd', height: 1080, bitrate: 10000000, sizeBytes: 8000000000);
+    const sd = MediaVersion(id: 'sd', height: 480, bitrate: 1500000, sizeBytes: 900000000);
+
+    test('best on big screens, capped on phones, smallest on mobile data', () {
+      expect(VersionPreference.best.pick([fhd, uhd, sd])?.id, '4k');
+      expect(const VersionPreference(maxHeight: 1080).pick([fhd, uhd, sd])?.id, 'hd');
+      expect(const VersionPreference(smallest: true).pick([fhd, uhd, sd])?.id, 'sd');
+      expect(const VersionPreference(maxHeight: 720).pick([uhd])?.id, '4k', reason: 'nothing fits: take what exists');
+      expect(uhd.label, '4K · 60 Mbps · 60.0 GB');
+    });
+
+    test('Jellyfin streams the chosen media source and reports it', () async {
+      final seen = <Uri>[];
+      final mock = MockClient((req) async {
+        seen.add(req.url);
+        return http.Response(
+          jsonEncode({
+            'MediaSources': [
+              {
+                'Id': 'srcA',
+                'Bitrate': 60000000,
+                'MediaStreams': [
+                  {'Type': 'Video', 'Height': 2160, 'VideoRangeType': 'DOVI'},
+                ],
+              },
+              {
+                'Id': 'srcB',
+                'Bitrate': 9000000,
+                'MediaStreams': [
+                  {'Type': 'Video', 'Height': 1080},
+                ],
+              },
+            ],
+          }),
+          200,
+          headers: {'content-type': 'application/json'},
+        );
+      });
+      final s = EmbyFamilyServer(account(ServerKind.jellyfin, 'http://jf'), client, Api(mock));
+      const movie = MediaItem(accountId: 'a', id: 'm1', type: MediaType.movie, title: 'M');
+      final phone = await s.startPlayback(movie, prefer: const VersionPreference(maxHeight: 1080));
+      expect(phone.versionId, 'srcB');
+      expect(Uri.parse(phone.url).queryParameters['mediaSourceId'], 'srcB');
+      final tv = await s.startPlayback(movie);
+      expect(tv.versionId, 'srcA');
+      expect(tv.versions.first.hdr, 'Dolby Vision');
+    });
+  });
 }
 
 class SocketLikeError implements Exception {

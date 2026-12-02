@@ -23,7 +23,12 @@ class FileServer extends DemoServer {
   final started = <String>[];
 
   @override
-  Future<PlaybackSession> startPlayback(MediaItem item, {Duration start = Duration.zero}) async {
+  Future<PlaybackSession> startPlayback(
+    MediaItem item, {
+    Duration start = Duration.zero,
+    VersionPreference prefer = VersionPreference.best,
+    String? versionId,
+  }) async {
     started.add(item.id);
     return PlaybackSession(item: item, url: Uri.file(path).toString(), headers: const {}, start: start, sessionId: 's');
   }

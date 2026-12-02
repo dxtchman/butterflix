@@ -56,7 +56,14 @@ abstract class MediaServer {
   /// Titles the server considers similar ("More like this").
   Future<List<MediaItem>> similar(MediaItem item, {int limit = 20});
 
-  Future<PlaybackSession> startPlayback(MediaItem item, {Duration start = Duration.zero});
+  /// Opens a stream for [item]. With several versions on the server, the one
+  /// named by [versionId] plays, otherwise the best match for [prefer].
+  Future<PlaybackSession> startPlayback(
+    MediaItem item, {
+    Duration start = Duration.zero,
+    VersionPreference prefer = VersionPreference.best,
+    String? versionId,
+  });
 
   Future<void> report(PlaybackSession session, PlaybackEvent event, Duration position);
 

@@ -513,8 +513,12 @@ class DemoServer implements MediaServer {
   }
 
   @override
-  Future<PlaybackSession> startPlayback(MediaItem item, {Duration start = Duration.zero}) async =>
-      throw ApiException('The demo library has no video files. Add a Jellyfin, Emby or Plex server to watch.');
+  Future<PlaybackSession> startPlayback(
+    MediaItem item, {
+    Duration start = Duration.zero,
+    VersionPreference prefer = VersionPreference.best,
+    String? versionId,
+  }) async => throw ApiException('The demo library has no video files. Add a Jellyfin, Emby or Plex server to watch.');
 
   @override
   Future<void> report(PlaybackSession session, PlaybackEvent event, Duration position) async {}

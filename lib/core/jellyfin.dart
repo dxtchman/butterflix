@@ -340,21 +340,63 @@ class EmbyFamilyServer implements MediaServer {
   // -------------------------------------------------------------- playback
 
   @override
-  Future<PlaybackSession> startPlayback(MediaItem item, {Duration start = Duration.zero}) async {
+  Future<PlaybackSession> startPlayback(
+    MediaItem item, {
+    Duration start = Duration.zero,
+    VersionPreference prefer = VersionPreference.best,
+    String? versionId,
+  }) async {
     final session = ClientInfo.newId();
     final path = item.isAudio ? '/Audio/${item.id}/stream' : '/Videos/${item.id}/stream';
+    // Several files for one title show up as media sources.
+    var versions = const <MediaVersion>[];
+    try {
+      final json = expectMap(
+        await _get(_jf ? '/Items/${item.id}' : '/Users/$_uid/Items/${item.id}', {..._user, 'Fields': 'MediaSources'}),
+        'media sources',
+      );
+      versions = [
+        for (final s in jList(json, 'MediaSources').whereType<Map>())
+          if (jStr(s, 'Id') != null) _version(s),
+      ];
+    } on ApiException {
+      // Fall back to the item itself.
+    }
+    final chosen = versions.where((v) => v.id == versionId).firstOrNull ?? prefer.pick(versions);
+    final sourceId = chosen?.id ?? item.id;
     // `static=true` asks for the original file untouched: libmpv plays
     // almost anything, so the server never has to transcode.
     final url = _u(path, {
       'static': true,
-      'mediaSourceId': item.id,
+      'mediaSourceId': sourceId,
       'playSessionId': session,
       'deviceId': client.deviceId,
       // Browsers can't attach headers to a <video> request, so the web build
       // passes the token in the URL instead.
       if (kIsWeb) (_jf ? 'ApiKey' : 'api_key'): account.token,
     });
-    return PlaybackSession(item: item, url: url.toString(), headers: _headers, start: start, sessionId: session);
+    return PlaybackSession(
+      item: item,
+      url: url.toString(),
+      headers: _headers,
+      start: start,
+      sessionId: session,
+      versions: versions,
+      versionId: sourceId,
+    );
+  }
+
+  static MediaVersion _version(Map s) {
+    final video = jList(s, 'MediaStreams').whereType<Map>().where((m) => m['Type'] == 'Video').firstOrNull;
+    final range = '${video?['VideoRangeType'] ?? ''}'.toUpperCase();
+    return MediaVersion(
+      id: jStr(s, 'Id')!,
+      name: jStr(s, 'Name'),
+      height: video == null ? null : jInt(video, 'Height'),
+      bitrate: jInt(s, 'Bitrate'),
+      sizeBytes: jInt(s, 'Size'),
+      hdr: range.contains('DOVI') ? 'Dolby Vision' : (range.contains('HDR') ? 'HDR' : null),
+    );
   }
 
   @override
@@ -369,7 +411,7 @@ class EmbyFamilyServer implements MediaServer {
       headers: _headers,
       body: {
         'ItemId': s.item.id,
-        'MediaSourceId': s.item.id,
+        'MediaSourceId': s.versionId ?? s.item.id,
         'PlaySessionId': s.sessionId,
         'PositionTicks': durationToTicks(position),
         'IsPaused': event == PlaybackEvent.paused,
