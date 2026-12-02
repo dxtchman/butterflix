@@ -42,7 +42,8 @@ class DetailsScreen extends ConsumerWidget {
     final full = ref.watch(itemProvider((accountId: item.accountId, id: item.id)));
     // The full record (cast, file info) keeps the other-server copies the
     // tapped card carried.
-    final current = full.value?.copyWith(alsoOn: item.alsoOn) ?? item;
+    final copies = ref.watch(copiesProvider(item)).value ?? item.alsoOn;
+    final current = (full.value ?? item).copyWith(alsoOn: copies);
     final look = context.look;
     final size = MediaQuery.sizeOf(context);
     final wide = context.isWide;
@@ -258,6 +259,8 @@ class _Actions extends ConsumerWidget {
     Future<void> togglePlayed() async {
       try {
         await serverOf(ref, item.accountId).setPlayed(item, !item.played);
+        // Same title on other servers follows along.
+        await WatchSync(ref.read(serversProvider)).markPlayed(item.alsoOn, !item.played);
         refreshAfterPlayback(ref);
       } catch (e) {
         if (context.mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('$e')));

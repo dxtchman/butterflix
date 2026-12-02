@@ -309,6 +309,19 @@ class PlexServer implements MediaServer {
   }
 
   @override
+  Future<void> setProgress(MediaItem item, Duration position) async {
+    await _api.get(
+      _u('/:/progress', {
+        'key': item.id,
+        'identifier': 'com.plexapp.plugins.library',
+        'time': position.inMilliseconds,
+        'state': 'stopped',
+      }),
+      headers: _headers,
+    );
+  }
+
+  @override
   Future<void> setPlayed(MediaItem item, bool played) async {
     await _api.get(
       _u(played ? '/:/scrobble' : '/:/unscrobble', {'identifier': 'com.plexapp.plugins.library', 'key': item.id}),

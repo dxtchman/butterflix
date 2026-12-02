@@ -40,6 +40,15 @@ class FileServer extends DemoServer {
   List<MediaSegment> segmentList = const [];
   MediaItem? next;
 
+  final mirrored = <String>[];
+
+  @override
+  Future<void> setProgress(MediaItem item, Duration position) async => mirrored.add('${item.id}@${position.inSeconds}');
+
+  @override
+  Future<void> setPlayed(MediaItem item, bool played) async =>
+      mirrored.add('${item.id}:${played ? 'watched' : 'unwatched'}');
+
   @override
   Future<List<MediaSegment>> segments(MediaItem item) async => item.id == 'ep1' ? segmentList : const [];
 
@@ -66,19 +75,22 @@ void main() {
     SharedPreferences.setMockInitialValues({});
     final prefs = await SharedPreferences.getInstance();
     final server = FileServer(clip);
+    final cabin = FileServer(clip);
+    const copy = MediaItem(accountId: 'demo:cabin:u', id: 'clip-on-cabin', type: MediaType.movie, title: 'Test clip');
     const item = MediaItem(
       accountId: 'demo:demo:demo',
       id: 'clip',
       type: MediaType.movie,
       title: 'Test clip',
       runtime: Duration(seconds: 20),
+      alsoOn: [copy],
     );
 
     await tester.pumpWidget(
       ProviderScope(
         overrides: [
           prefsProvider.overrideWithValue(prefs),
-          serversProvider.overrideWithValue({DemoServer.demoAccount.id: server}),
+          serversProvider.overrideWithValue({DemoServer.demoAccount.id: server, 'demo:cabin:u': cabin}),
         ],
         child: MaterialApp(
           theme: buildTheme(wave),
@@ -123,6 +135,11 @@ void main() {
     expect(stopped, hasLength(1));
     // Started at 5 s and played for a few seconds.
     expect(stopped.single.$2, greaterThan(const Duration(seconds: 6)));
+    // One library: the copy on the other server follows: a resume point, or
+    // watched if playback got past 90 %.
+    await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 300)));
+    expect(cabin.mirrored, hasLength(1));
+    expect(cabin.mirrored.single, anyOf(startsWith('clip-on-cabin@1'), 'clip-on-cabin:watched'));
   });
 
   testWidgets('skip intro jumps past it; credits bring Up Next, which plays the next episode', (tester) async {

@@ -35,7 +35,9 @@ Future<void> playItem(BuildContext context, MediaItem item, {Duration start = Du
   container
     ..invalidate(homeProvider)
     ..invalidate(itemProvider)
-    ..invalidate(childrenProvider);
+    ..invalidate(childrenProvider)
+    ..invalidate(copiesProvider)
+    ..invalidate(unifiedLibraryProvider);
 }
 
 bool get _isMobile =>
@@ -98,11 +100,19 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
   /// off limits.
   late final bool _private = ref.read(activeProfileProvider).private;
 
+  /// The same title on the profile's other servers, and the servers to
+  /// reach them, captured up front so stopping can mirror progress even
+  /// from dispose().
+  List<MediaItem> _copies = const [];
+  late final WatchSync _sync = WatchSync(ref.read(serversProvider));
+  bool _completed = false;
+
   @override
   void initState() {
     super.initState();
     _nightMode = _prefs.nightMode;
     _private; // capture now, before dispose could need it
+    _sync;
     if (_isMobile) {
       _fullscreen = true;
       defaultEnterNativeFullscreen();
@@ -161,6 +171,7 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
   Future<void> _loadExtras() async {
     final server = _server!;
     final item = widget.item;
+    unawaited(_findCopies(item));
     final results = await Future.wait([
       server.segments(item).catchError((Object _) => <MediaSegment>[]),
       if (item.type == MediaType.episode)
@@ -171,6 +182,18 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
       _segments = results[0] as List<MediaSegment>;
       _next = results.length > 1 ? results[1] as MediaItem? : null;
     });
+  }
+
+  /// Copies of this title on the profile's other servers: from the card if
+  /// it came from a merged view, otherwise looked up on each server.
+  Future<void> _findCopies(MediaItem item) async {
+    if (item.alsoOn.isNotEmpty) {
+      _copies = item.alsoOn;
+      return;
+    }
+    final others = _sync.servers.values.where((s) => s.account.id != item.accountId);
+    final found = await Future.wait(others.map((s) => findCopy(s, item).catchError((Object _) => null)));
+    _copies = found.nonNulls.toList();
   }
 
   // ------------------------------------------------------------ segments
@@ -238,6 +261,7 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
 
   void _onCompleted() {
     if (!mounted) return;
+    _completed = true;
     if (_next != null && _prefs.autoplayNext && !_upNextDismissed) {
       _goNext(auto: true);
     } else {
@@ -540,6 +564,21 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
     _stopped = true;
     _ticker?.cancel();
     _report(PlaybackEvent.stopped);
+    _mirror();
+  }
+
+  /// One library across servers: what you watched here is copied to the
+  /// title's other servers (resume point, or watched at 90 %+).
+  void _mirror() {
+    if (_private || _copies.isEmpty || _session == null) return;
+    final pos = _player.state.position;
+    final total = _player.state.duration > Duration.zero
+        ? _player.state.duration
+        : (widget.item.runtime ?? Duration.zero);
+    final played = _completed || (total > Duration.zero && pos.inMilliseconds >= total.inMilliseconds * 0.9);
+    // A few seconds of a long film isn't worth copying around.
+    if (!played && pos < const Duration(seconds: 30) && pos.inMilliseconds < total.inMilliseconds * 0.1) return;
+    _sync.mirror(_copies, position: pos, played: played);
   }
 
   @override

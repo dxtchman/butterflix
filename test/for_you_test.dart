@@ -2,6 +2,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:mediafy/core/for_you.dart';
 import 'package:mediafy/core/models.dart';
 import 'package:mediafy/core/profiles.dart';
+import 'package:mediafy/core/demo.dart';
+import 'package:mediafy/core/state.dart';
 
 MediaItem movie(
   String id,
@@ -154,4 +156,60 @@ void main() {
     expect(kids.allows(rated(null, type: MediaType.episode)), isTrue);
     expect(const ContentFilter().allows(rated('R')), isTrue);
   });
+
+  group('one library across servers', () {
+    const home = ServerAccount(
+      kind: ServerKind.demo,
+      serverId: 'home',
+      serverName: 'Home',
+      baseUrl: '',
+      userId: 'u',
+      userName: 'me',
+    );
+    const cabin = ServerAccount(
+      kind: ServerKind.demo,
+      serverId: 'cabin',
+      serverName: 'Cabin',
+      baseUrl: '',
+      userId: 'u',
+      userName: 'me',
+    );
+
+    test('finds the same movie and the same episode on another server', () async {
+      final a = DemoServer(home), b = DemoServer(cabin);
+      final movie = (await a.search('Neon Harbor')).first;
+      final copy = await findCopy(b, movie);
+      expect(copy?.accountId, cabin.id);
+      expect(copy?.title, 'Neon Harbor');
+
+      final show = (await a.search('Undertow')).first;
+      final season = (await a.children(show))[1];
+      final ep = (await a.children(season))[2];
+      final epCopy = await findCopy(b, ep);
+      expect(epCopy?.accountId, cabin.id);
+      expect((epCopy?.seasonNumber, epCopy?.episodeNumber), (2, 3));
+    });
+
+    test('watching mirrors to the copies: progress, or watched at the end', () async {
+      final b = _RecordingServer(cabin);
+      final sync = WatchSync({cabin.id: b});
+      final copy = (await b.search('Neon Harbor')).first;
+      await sync.mirror([copy], position: const Duration(minutes: 41), played: false);
+      await sync.mirror([copy], position: const Duration(minutes: 100), played: true);
+      await sync.markPlayed([copy], false);
+      expect(b.calls, ['m2@2460', 'm2:true', 'm2:false']);
+    });
+  });
+}
+
+class _RecordingServer extends DemoServer {
+  _RecordingServer(super.account);
+
+  final calls = <String>[];
+
+  @override
+  Future<void> setProgress(MediaItem item, Duration position) async => calls.add('${item.id}@${position.inSeconds}');
+
+  @override
+  Future<void> setPlayed(MediaItem item, bool played) async => calls.add('${item.id}:$played');
 }

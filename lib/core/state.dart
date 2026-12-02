@@ -348,9 +348,108 @@ final searchProvider = FutureProvider.autoDispose.family<List<MediaItem>, String
   return ref.watch(contentFilterProvider).apply(mergeAcrossServers(lists.expand((l) => l)));
 });
 
+/// The same title on the profile's other servers. Cards from merged views
+/// already carry them; otherwise each other server is searched by title
+/// (episodes: find the show, then season and episode number).
+final copiesProvider = FutureProvider.autoDispose.family<List<MediaItem>, MediaItem>((ref, item) async {
+  if (item.alsoOn.isNotEmpty) return item.alsoOn;
+  final others = ref.watch(serversProvider).values.where((s) => s.account.id != item.accountId).toList();
+  if (others.isEmpty) return const [];
+  final found = await Future.wait(others.map((s) => findCopy(s, item).catchError((Object _) => null)));
+  return found.nonNulls.toList();
+});
+
+Future<MediaItem?> findCopy(MediaServer server, MediaItem item) async {
+  if (item.type == MediaType.episode) {
+    final show = item.seriesTitle;
+    if (show == null) return null;
+    final norm = show.toLowerCase().replaceAll(RegExp(r'[^a-z0-9]'), '');
+    final series = (await server.search(show))
+        .where((m) => m.type == MediaType.series && m.title.toLowerCase().replaceAll(RegExp(r'[^a-z0-9]'), '') == norm)
+        .firstOrNull;
+    if (series == null) return null;
+    final seasons = await server.children(series);
+    final season = seasons.where((s) => s.seasonNumber == item.seasonNumber).firstOrNull;
+    if (season == null) return null;
+    final episodes = await server.children(season);
+    return episodes.where((e) => e.episodeNumber == item.episodeNumber).firstOrNull;
+  }
+  final results = await server.search(item.title);
+  return results.where((m) => m.matchKey == item.matchKey).firstOrNull;
+}
+
+/// Mirrors watching to the other copies of a title, so resume points and
+/// "watched" match on every server. Fire-and-forget; failures are logged.
+class WatchSync {
+  const WatchSync(this.servers);
+
+  final Map<String, MediaServer> servers;
+
+  Future<void> mirror(List<MediaItem> copies, {required Duration position, required bool played}) async {
+    await Future.wait(
+      copies.map((c) async {
+        final s = servers[c.accountId];
+        if (s == null) return;
+        try {
+          if (played) {
+            await s.setPlayed(c, true);
+          } else {
+            await s.setProgress(c, position);
+          }
+        } catch (e) {
+          debugPrint('Sync to ${s.account.serverName} failed: $e');
+        }
+      }),
+    );
+  }
+
+  Future<void> markPlayed(List<MediaItem> copies, bool played) => Future.wait(
+    copies.map((c) async {
+      final s = servers[c.accountId];
+      if (s == null) return;
+      try {
+        await s.setPlayed(c, played);
+      } catch (e) {
+        debugPrint('Sync to ${s.account.serverName} failed: $e');
+      }
+    }),
+  );
+}
+
+/// Every movie (or show) on every server in one merged list, for the
+/// library's "All movies" / "All shows".
+final unifiedLibraryProvider = FutureProvider.autoDispose.family<List<MediaItem>, LibraryKind>((ref, kind) async {
+  final servers = ref.watch(serversProvider).values.toList();
+  final filter = ref.watch(contentFilterProvider);
+  final perServer = await Future.wait(
+    servers.map((s) async {
+      try {
+        final libs = (await s.libraries()).where((l) => l.kind == kind);
+        final out = <MediaItem>[];
+        for (final lib in libs) {
+          var start = 0;
+          while (true) {
+            final page = await s.libraryItems(lib, start: start, limit: 500);
+            out.addAll(page.items);
+            start += page.items.length;
+            if (page.items.isEmpty || start >= page.total || start > 20000) break;
+          }
+        }
+        return out;
+      } catch (_) {
+        return <MediaItem>[];
+      }
+    }),
+  );
+  ref.keepAlive();
+  return filter.apply(mergeAcrossServers(perServer.expand((l) => l)));
+});
+
 /// Call after playback or marking played so rows and progress bars catch up.
 void refreshAfterPlayback(WidgetRef ref) {
   ref.invalidate(homeProvider);
+  ref.invalidate(copiesProvider);
+  ref.invalidate(unifiedLibraryProvider);
   ref.invalidate(itemProvider);
   ref.invalidate(childrenProvider);
 }

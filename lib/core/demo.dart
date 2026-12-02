@@ -525,4 +525,7 @@ class DemoServer implements MediaServer {
 
   @override
   Future<void> setPlayed(MediaItem item, bool played) async {}
+
+  @override
+  Future<void> setProgress(MediaItem item, Duration position) async {}
 }

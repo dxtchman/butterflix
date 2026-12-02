@@ -422,6 +422,16 @@ class EmbyFamilyServer implements MediaServer {
   }
 
   @override
+  Future<void> setProgress(MediaItem item, Duration position) async {
+    final body = {'PlaybackPositionTicks': durationToTicks(position)};
+    if (_jf) {
+      await _api.post(_u('/UserItems/${item.id}/UserData', _user), headers: _headers, body: body);
+    } else {
+      await _api.post(_u('/Users/$_uid/Items/${item.id}/UserData'), headers: _headers, body: body);
+    }
+  }
+
+  @override
   Future<void> setPlayed(MediaItem item, bool played) async {
     final uri = _jf ? _u('/UserPlayedItems/${item.id}', _user) : _u('/Users/$_uid/PlayedItems/${item.id}');
     played ? await _api.post(uri, headers: _headers) : await _api.delete(uri, headers: _headers);

@@ -146,6 +146,9 @@ void main() {
     await tester.pump(const Duration(milliseconds: 500));
     expect(find.text('Movies · Home server'), findsOneWidget);
     expect(find.text('Movies · Cabin server'), findsOneWidget);
+    await tester.pump(const Duration(milliseconds: 500));
+    expect(find.text('All movies'), findsOneWidget);
+    expect(find.text('16 titles on all servers'), findsOneWidget, reason: 'same 16 films on both: shown once');
 
     await tester.tap(find.text('For You'));
     await tester.pump(const Duration(milliseconds: 300));

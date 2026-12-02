@@ -68,6 +68,10 @@ abstract class MediaServer {
   Future<void> report(PlaybackSession session, PlaybackEvent event, Duration position);
 
   Future<void> setPlayed(MediaItem item, bool played);
+
+  /// Moves the resume point without playing (used to mirror progress made
+  /// on another server).
+  Future<void> setProgress(MediaItem item, Duration position);
 }
 
 /// Who we are, sent to servers so they can show "Mediafy on Linux" in their
