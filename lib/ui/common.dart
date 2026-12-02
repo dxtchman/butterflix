@@ -292,6 +292,9 @@ class Frosted extends StatelessWidget {
   Widget build(BuildContext context) {
     final look = context.look;
     final shape = BorderRadius.circular(radius);
+    // List tiles and buttons inside need their own Material so ink splashes
+    // draw above the panel colour.
+    final child = Material(type: MaterialType.transparency, child: this.child);
     if (!look.glass) {
       return DecoratedBox(
         decoration: BoxDecoration(color: look.surface.withValues(alpha: 0.95), borderRadius: shape),
