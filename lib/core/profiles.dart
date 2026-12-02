@@ -105,6 +105,17 @@ class Profiles extends Notifier<List<Profile>> {
     }
   }
 
+  /// The active profile, worked out here rather than through
+  /// activeProfileProvider (which depends on this provider).
+  Profile _current() {
+    final id = ref.read(activeProfileIdProvider);
+    if (state.isNotEmpty) return state.firstWhere((p) => p.id == id, orElse: () => state.first);
+    final accounts = ref.read(accountsProvider).value ?? const <ServerAccount>[];
+    final user = accounts.where((a) => a.kind != ServerKind.demo).map((a) => a.userName).firstOrNull;
+    final name = user == null || user.isEmpty ? 'You' : '${user[0].toUpperCase()}${user.substring(1)}';
+    return Profile(id: 'default', name: name);
+  }
+
   void _save(List<Profile> list) {
     state = list;
     ref.read(prefsProvider).setString(_key, jsonEncode([for (final p in list) p.toJson()]));
@@ -114,7 +125,7 @@ class Profiles extends Notifier<List<Profile>> {
   /// account list, so the newcomer doesn't inherit everyone's sign-ins.
   Profile create({required String name, int color = 0, bool kids = false, bool shareAccounts = false}) {
     final accounts = ref.read(accountsProvider).value ?? const <ServerAccount>[];
-    final current = ref.read(activeProfileProvider);
+    final current = _current();
     final existing = state.isEmpty ? [current] : [...state];
     final fixed = [
       for (final p in existing) p.accountIds == null ? p.copyWith(accountIds: [for (final a in accounts) a.id]) : p,
@@ -129,6 +140,12 @@ class Profiles extends Notifier<List<Profile>> {
     );
     _save([...fixed, profile]);
     return profile;
+  }
+
+  /// A profile that came from the Hub (same id on every device).
+  void importProfile(Profile profile) {
+    final list = [...state];
+    _save([...list.where((p) => p.id != profile.id), profile]);
   }
 
   void update(Profile profile) {
@@ -148,7 +165,7 @@ class Profiles extends Notifier<List<Profile>> {
   void attachAccount(String accountId) {
     // The single default profile already sees every account.
     if (state.isEmpty) return;
-    final active = ref.read(activeProfileProvider);
+    final active = _current();
     if (active.accountIds == null || active.accountIds!.contains(accountId)) return;
     update(active.copyWith(accountIds: [...active.accountIds!, accountId]));
   }

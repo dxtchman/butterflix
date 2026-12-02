@@ -25,9 +25,26 @@ jobs:
         with:
           flutter-version: ${{ env.FLUTTER_VERSION }}
           cache: true
+      # The app's tests drive the real Hub code, which uses the system SQLite.
+      - run: sudo apt-get update && sudo apt-get install -y libsqlite3-dev
       - run: flutter pub get
       - run: flutter analyze
       - run: flutter test
+
+  hub:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          cache: true
+      - run: sudo apt-get update && sudo apt-get install -y libsqlite3-dev
+      - name: Hub tests
+        working-directory: hub
+        run: dart pub get && dart analyze && dart test
+      - name: Hub container image
+        run: docker build -f hub/Dockerfile -t mediafy-hub:ci .
 
   linux:
     needs: test

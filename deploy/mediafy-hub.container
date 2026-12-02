@@ -1,0 +1,29 @@
+# Podman quadlet for Mediafy Hub. Install:
+#   cp deploy/mediafy-hub.container ~/.config/containers/systemd/
+#   systemctl --user daemon-reload && systemctl --user start mediafy-hub
+[Unit]
+Description=Mediafy Hub (PC companion for Mediafy: admin panel, watch sync, Watch Together)
+Wants=network-online.target
+After=network-online.target
+
+[Container]
+Image=localhost/mediafy-hub:latest
+ContainerName=mediafy-hub
+
+# Host networking so the Hub can reach servers on this PC's loopback
+# (Jellyfin is 127.0.0.1:8096). It listens on 127.0.0.1:8790 only:
+# nothing on the Wi-Fi can reach it; remote access goes through a tunnel.
+Network=host
+Environment=HUB_HOST=127.0.0.1
+Environment=HUB_PORT=8790
+
+UserNS=keep-id
+Volume=%h/mediafy-hub:/data:Z
+NoNewPrivileges=true
+
+[Service]
+Restart=always
+RestartSec=10
+
+[Install]
+WantedBy=default.target

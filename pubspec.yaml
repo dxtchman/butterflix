@@ -46,6 +46,9 @@ dependencies:
   connectivity_plus: ^7.3.2
 
 dev_dependencies:
+  mediafy_hub:
+    path: hub
+  shelf: ^1.4.3
   flutter_test:
     sdk: flutter
 

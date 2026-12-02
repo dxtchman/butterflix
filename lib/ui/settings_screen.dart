@@ -1,7 +1,9 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 import '../core/models.dart';
+import '../core/hub_client.dart';
 import '../core/playback_prefs.dart';
 import '../core/profiles.dart';
 import '../core/state.dart';
@@ -105,6 +107,9 @@ class SettingsScreen extends ConsumerWidget {
             onPressed: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const SignInScreen())),
           ),
         ),
+        const SizedBox(height: 36),
+        const _Section('Mediafy Hub'),
+        const _HubSection(),
         const SizedBox(height: 36),
         const _Section('About'),
         Text(
@@ -343,6 +348,186 @@ class _ProfilesSection extends ConsumerWidget {
           onPressed: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const EditProfileScreen())),
         ),
       ],
+    );
+  }
+}
+
+/// Pair with the PC companion, share profiles, set up new devices.
+class _HubSection extends ConsumerStatefulWidget {
+  const _HubSection();
+
+  @override
+  ConsumerState<_HubSection> createState() => _HubSectionState();
+}
+
+class _HubSectionState extends ConsumerState<_HubSection> {
+  final _address = TextEditingController(text: 'http://127.0.0.1:8790');
+  final _code = TextEditingController();
+  bool _busy = false;
+  String? _message;
+  bool _error = false;
+
+  @override
+  void dispose() {
+    _address.dispose();
+    _code.dispose();
+    super.dispose();
+  }
+
+  Future<void> _run(Future<String> Function() task) async {
+    setState(() {
+      _busy = true;
+      _message = null;
+    });
+    try {
+      final msg = await task();
+      if (mounted) {
+        setState(() {
+          _message = msg;
+          _error = false;
+        });
+      }
+    } catch (e) {
+      if (mounted) {
+        setState(() {
+          _message = '$e';
+          _error = true;
+        });
+      }
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final look = context.look;
+    final link = ref.watch(hubLinkProvider);
+    final notifier = ref.read(hubLinkProvider.notifier);
+    final hub = link.value;
+    final status = _message == null
+        ? const SizedBox.shrink()
+        : Padding(
+            padding: const EdgeInsets.only(top: 12),
+            child: Text(
+              _message!,
+              style: TextStyle(color: _error ? Theme.of(context).colorScheme.error : look.textDim),
+            ),
+          );
+    return Frosted(
+      radius: look.cardRadius < 8 ? 6 : 16,
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: hub == null
+            ? Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    'The Hub runs on your PC: it keeps watched status the same on all your servers, sets up new '
+                    'devices with everyone\'s profiles, and runs Watch Together. In its admin panel open Devices → '
+                    'Show a pairing code.',
+                    style: TextStyle(color: look.textDim),
+                  ),
+                  const SizedBox(height: 14),
+                  Wrap(
+                    spacing: 12,
+                    runSpacing: 12,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    children: [
+                      SizedBox(
+                        width: 280,
+                        child: TextField(
+                          controller: _address,
+                          decoration: const InputDecoration(labelText: 'Hub address'),
+                        ),
+                      ),
+                      SizedBox(
+                        width: 150,
+                        child: TextField(
+                          controller: _code,
+                          keyboardType: TextInputType.number,
+                          maxLength: 6,
+                          decoration: const InputDecoration(labelText: 'Pairing code', counterText: ''),
+                        ),
+                      ),
+                      FilledButton(
+                        onPressed: _busy
+                            ? null
+                            : () => _run(() async {
+                                await notifier.pair(_address.text, _code.text);
+                                _code.clear();
+                                return 'Paired. Share your profiles so the Hub can sync your servers.';
+                              }),
+                        child: Text(_busy ? 'Pairing…' : 'Connect'),
+                      ),
+                    ],
+                  ),
+                  status,
+                ],
+              )
+            : Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      const Icon(Icons.hub_rounded),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(hub.name, style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 16)),
+                            Text(hub.url, style: TextStyle(color: look.textDim, fontSize: 12.5)),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 14),
+                  Wrap(
+                    spacing: 10,
+                    runSpacing: 10,
+                    children: [
+                      FilledButton.icon(
+                        icon: const Icon(Icons.cloud_upload_outlined),
+                        label: const Text('Share profiles and sign-ins'),
+                        onPressed: _busy
+                            ? null
+                            : () => _run(() async {
+                                final (people, accounts) = await notifier.share();
+                                return 'Shared $people profile(s) and $accounts sign-in(s). The Hub now keeps them in step.';
+                              }),
+                      ),
+                      OutlinedButton.icon(
+                        icon: const Icon(Icons.cloud_download_outlined),
+                        label: const Text('Get profiles from the Hub'),
+                        onPressed: _busy
+                            ? null
+                            : () => _run(() async {
+                                final (people, accounts) = await notifier.download();
+                                return 'Added $people profile(s) and $accounts sign-in(s) to this device.';
+                              }),
+                      ),
+                      OutlinedButton.icon(
+                        icon: const Icon(Icons.open_in_new_rounded),
+                        label: const Text('Admin panel'),
+                        onPressed: () => launchUrl(Uri.parse(hub.url), mode: LaunchMode.externalApplication),
+                      ),
+                      TextButton(
+                        onPressed: _busy
+                            ? null
+                            : () => _run(() async {
+                                await notifier.disconnect();
+                                return 'Disconnected from the Hub.';
+                              }),
+                        child: const Text('Disconnect'),
+                      ),
+                    ],
+                  ),
+                  status,
+                ],
+              ),
+      ),
     );
   }
 }

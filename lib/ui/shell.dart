@@ -79,7 +79,12 @@ class _AppShellState extends ConsumerState<AppShell> {
     final look = context.look;
     final body = NotificationListener<ScrollUpdateNotification>(
       onNotification: _onScroll,
-      child: IndexedStack(index: _tab, children: _pages),
+      // A new profile gets fresh pages: nothing from the last person's
+      // library, search or scroll position carries over.
+      child: KeyedSubtree(
+        key: ValueKey(ref.watch(activeProfileProvider).id),
+        child: IndexedStack(index: _tab, children: _pages),
+      ),
     );
 
     if (!context.isWide) {

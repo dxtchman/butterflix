@@ -236,4 +236,30 @@ void main() {
     expect(find.byTooltip('Switch profile (Andy)'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
+
+  testWidgets('create a kids profile from Settings and switch to it', (tester) async {
+    await boot(tester, theme: 'wave', size: const Size(1440, 900));
+    await tester.tap(find.text('Just looking? Try the demo library'));
+    await tester.pump(const Duration(milliseconds: 500));
+    await tester.tap(find.text('Settings').first);
+    await tester.pump(const Duration(milliseconds: 500));
+    await tester.tap(find.text('Add profile'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 500));
+    await tester.enterText(find.byType(TextField).first, 'Sam');
+    await tester.tap(find.text('Kids profile'));
+    await tester.tap(find.textContaining('server sign-ins'));
+    await tester.pump();
+    await tester.tap(find.text('Create'));
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 1)); // the edit page animates away
+    expect(find.byTooltip('Switch profile (Sam)'), findsOneWidget);
+    await tester.tap(find.text('Library'));
+    for (var i = 0; i < 4; i++) {
+      await tester.pump(const Duration(milliseconds: 250));
+    }
+    expect(find.text('Paper Planets'), findsWidgets, reason: 'shared the demo sign-in');
+    expect(find.text('Neon Harbor'), findsNothing, reason: 'kids profile hides R');
+    expect(tester.takeException(), isNull);
+  });
 }

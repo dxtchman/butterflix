@@ -1,0 +1,29 @@
+name: mediafy_hub
+description: Mediafy Hub, the PC companion for the Mediafy app (admin panel, watch sync, Watch Together relay).
+version: 0.2.0
+publish_to: none
+
+environment:
+  sdk: ^3.10.0
+
+dependencies:
+  crypto: ^3.0.8
+  http: ^1.6.0
+  mediafy_core:
+    path: ../packages/mediafy_core
+  shelf: ^1.4.3
+  shelf_router: ^1.1.5
+  shelf_static: ^1.2.0
+  shelf_web_socket: ^3.0.0
+  sqlite3: ^3.9.2
+  web_socket_channel: ^3.0.3
+dev_dependencies:
+  lints: ^6.1.0
+  test: ^1.33.0
+
+# Use the operating system's SQLite (libsqlite3.so) instead of downloading
+# one at build time; the container image installs it.
+hooks:
+  user_defines:
+    sqlite3:
+      source: system

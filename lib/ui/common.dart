@@ -327,9 +327,11 @@ class LookBackground extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final look = context.look;
+    // Its own Material, so list tiles and buttons on full-screen pages draw
+    // their ink above the background colour.
     return DecoratedBox(
       decoration: BoxDecoration(color: look.background, gradient: look.backgroundGradient),
-      child: child,
+      child: Material(type: MaterialType.transparency, child: child),
     );
   }
 }
