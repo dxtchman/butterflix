@@ -33,9 +33,13 @@ class ServerSnapshot {
 }
 
 class HomeData {
-  const HomeData({required this.featured, required this.rows, required this.problems});
+  const HomeData({required this.featured, required this.rows, required this.problems, this.catalog = const []});
 
   final List<MediaItem> featured;
+
+  /// Every movie and show seen while building the page (merged), used for
+  /// artwork elsewhere, e.g. genre tiles.
+  final List<MediaItem> catalog;
   final List<HomeRow> rows;
 
   /// One line per server that failed to load, shown above the rows.
@@ -198,7 +202,7 @@ HomeData buildForYou(List<ServerSnapshot> snaps, {DateTime? now}) {
     history.where((m) => m.type == MediaType.movie && (m.communityRating ?? 0) >= 7.5).toList(),
     subtitle: 'Favourites from your history',
   );
-  add('New music', music, shape: RowShape.square);
+  if (kMusicEnabled) add('New music', music, shape: RowShape.square);
 
   // Hero: the best-scoring picks that have big artwork.
   final heroPool = ranked.isNotEmpty
@@ -213,5 +217,6 @@ HomeData buildForYou(List<ServerSnapshot> snaps, {DateTime? now}) {
       for (final s in snaps)
         if (s.problem != null) s.problem!,
     ],
+    catalog: mergeAcrossServers([...ranked, ...latest, ...history.where((m) => m.type != MediaType.episode)]),
   );
 }

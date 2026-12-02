@@ -254,6 +254,30 @@ final serverStatusProvider = FutureProvider.autoDispose.family<int, String>((ref
   return (await server.libraries()).length;
 });
 
+/// Genres across all servers, one entry per name (A–Z).
+final genresProvider = FutureProvider<List<(String, List<GenreRef>)>>((ref) async {
+  final servers = ref.watch(serversProvider).values;
+  final lists = await Future.wait(servers.map((s) => s.genres().catchError((Object _) => <GenreRef>[])));
+  final byKey = <String, List<GenreRef>>{};
+  for (final g in lists.expand((l) => l)) {
+    (byKey[g.key] ??= []).add(g);
+  }
+  return [for (final refs in byKey.values) (refs.first.name, refs)]..sort((a, b) => a.$1.compareTo(b.$1));
+});
+
+/// Movies and shows in one genre from every server, merged.
+final genreItemsProvider = FutureProvider.autoDispose.family<List<MediaItem>, String>((ref, key) async {
+  final genres = await ref.watch(genresProvider.future);
+  final refs = genres.where((g) => g.$1.toLowerCase().trim() == key).expand((g) => g.$2).toList();
+  final servers = ref.watch(serversProvider);
+  final lists = await Future.wait(
+    refs.map(
+      (g) => servers[g.accountId]?.genreItems(g).catchError((Object _) => <MediaItem>[]) ?? Future.value(<MediaItem>[]),
+    ),
+  );
+  return mergeAcrossServers(lists.expand((l) => l));
+});
+
 final librariesProvider = FutureProvider<List<MediaLibrary>>((ref) async {
   final servers = ref.watch(serversProvider).values;
   final lists = await Future.wait(servers.map((s) => s.libraries().catchError((Object _) => <MediaLibrary>[])));

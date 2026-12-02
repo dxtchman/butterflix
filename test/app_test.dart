@@ -159,4 +159,24 @@ void main() {
     expect(find.text('Cabin server'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
+
+  testWidgets('Genres page lists genres across servers and opens one', (tester) async {
+    await boot(tester, theme: 'cinema', size: const Size(1440, 900));
+    await tester.tap(find.text('Just looking? Try the demo library'));
+    await tester.pump(const Duration(milliseconds: 500));
+    await tester.tap(find.text('Genres').first);
+    await tester.pump(const Duration(milliseconds: 500));
+    expect(find.text('Sci-Fi'), findsOneWidget);
+    expect(find.text('Drama'), findsOneWidget);
+    await tester.tap(find.text('Sci-Fi'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 500));
+    expect(find.text('Glass Garden'), findsWidgets);
+    expect(find.textContaining('titles'), findsOneWidget);
+    await tester.tap(find.text('Shows'));
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(find.text('Glass Garden'), findsNothing);
+    expect(find.text('Signal & Noise'), findsWidgets);
+    expect(tester.takeException(), isNull);
+  });
 }

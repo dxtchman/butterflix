@@ -71,8 +71,9 @@ class EmbyFamilyServer implements MediaServer {
       final kind = switch (type) {
         'movies' => LibraryKind.movies,
         'tvshows' => LibraryKind.shows,
-        'music' => LibraryKind.music,
-        null || 'mixed' || 'homevideos' || 'musicvideos' || 'boxsets' => LibraryKind.mixed,
+        'music' when kMusicEnabled => LibraryKind.music,
+        null || 'mixed' || 'homevideos' || 'boxsets' => LibraryKind.mixed,
+        'musicvideos' when kMusicEnabled => LibraryKind.mixed,
         _ => null, // live TV, playlists, books, photos: not handled yet
       };
       if (kind == null) continue;
@@ -200,6 +201,37 @@ class EmbyFamilyServer implements MediaServer {
   );
 
   @override
+  Future<List<GenreRef>> genres() async {
+    final json = await _get('/Genres', {
+      'userId': _uid,
+      'IncludeItemTypes': 'Movie,Series',
+      'Recursive': true,
+      'SortBy': 'SortName',
+    });
+    return [
+      for (final g in jList(expectMap(json, 'the genre list'), 'Items').whereType<Map>())
+        if (jStr(g, 'Name') != null)
+          GenreRef(accountId: account.id, name: jStr(g, 'Name')!, refs: {'': jStr(g, 'Id') ?? ''}),
+    ];
+  }
+
+  @override
+  Future<List<MediaItem>> genreItems(GenreRef genre, {int limit = 300}) async => _items(
+    await _get(_itemsPath, {
+      ..._user,
+      'Genres': genre.name,
+      'IncludeItemTypes': 'Movie,Series',
+      'Recursive': true,
+      'SortBy': 'CommunityRating,SortName',
+      'SortOrder': 'Descending',
+      'Limit': limit,
+      'Fields': _fields,
+      'EnableImageTypes': _imageTypes,
+      'ImageTypeLimit': 1,
+    }),
+  );
+
+  @override
   Future<List<MediaItem>> similar(MediaItem item, {int limit = 20}) async => _items(
     await _get('/Items/${item.id}/Similar', {
       'userId': _uid,
@@ -232,7 +264,7 @@ class EmbyFamilyServer implements MediaServer {
       ..._user,
       'searchTerm': query,
       'Recursive': true,
-      'IncludeItemTypes': 'Movie,Series,Episode,MusicAlbum,BoxSet',
+      'IncludeItemTypes': kMusicEnabled ? 'Movie,Series,Episode,MusicAlbum,BoxSet' : 'Movie,Series,Episode,BoxSet',
       'Limit': 40,
       'Fields': _fields,
       'EnableImageTypes': _imageTypes,

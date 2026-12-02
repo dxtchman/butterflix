@@ -3,6 +3,11 @@
 /// which kind of server an item came from.
 library;
 
+/// Mediafy is TV and movies for now. Music support stays in the model and
+/// backends, but music libraries, albums and music rows are hidden while
+/// this is false.
+const kMusicEnabled = false;
+
 enum ServerKind { jellyfin, emby, plex, demo }
 
 extension ServerKindInfo on ServerKind {
@@ -282,6 +287,19 @@ class MediaItem {
 
   @override
   int get hashCode => Object.hash(key, type);
+}
+
+/// A genre on one server. The Genres page merges these across servers by
+/// name. [refs] maps a library id to the server's genre id (Plex keeps
+/// genres per library; Jellyfin and Emby use one id, stored under '').
+class GenreRef {
+  const GenreRef({required this.accountId, required this.name, this.refs = const {}});
+
+  final String accountId;
+  final String name;
+  final Map<String, String> refs;
+
+  String get key => name.toLowerCase().trim();
 }
 
 class Person {

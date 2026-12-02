@@ -445,6 +445,18 @@ class DemoServer implements MediaServer {
   }
 
   @override
+  Future<List<GenreRef>> genres() async {
+    final names = {
+      for (final m in [..._allMovies, ..._allShows]) ...m.genres,
+    }.toList()..sort();
+    return [for (final n in names) GenreRef(accountId: account.id, name: n)];
+  }
+
+  @override
+  Future<List<MediaItem>> genreItems(GenreRef genre, {int limit = 300}) async =>
+      [..._allMovies, ..._allShows].where((m) => m.genres.contains(genre.name)).take(limit).toList();
+
+  @override
   Future<List<MediaItem>> similar(MediaItem item, {int limit = 20}) async {
     int shared(MediaItem m) => m.genres.where(item.genres.contains).length;
     final candidates = [..._allMovies, ..._allShows].where((m) => m.id != item.id && shared(m) > 0).toList()

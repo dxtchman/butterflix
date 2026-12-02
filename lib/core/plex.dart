@@ -80,6 +80,44 @@ class PlexServer implements MediaServer {
   }
 
   @override
+  Future<List<GenreRef>> genres() async {
+    // Plex keeps genres per library; fold them into one entry per name.
+    final libs = await _videoLibraries();
+    final byName = <String, Map<String, String>>{};
+    final names = <String, String>{};
+    for (final lib in libs) {
+      final c = await _container('/library/sections/${lib.id}/genre')
+          .catchError((Object _) => const <dynamic, dynamic>{});
+      for (final d in jList(c, 'Directory').whereType<Map>()) {
+        final title = jStr(d, 'title');
+        final key = jStr(d, 'key');
+        if (title == null || key == null) continue;
+        // Older servers give a path ("/library/sections/1/all?genre=12").
+        final id = key.contains('genre=') ? key.split('genre=').last : key.split('/').last;
+        final k = title.toLowerCase();
+        names[k] = title;
+        (byName[k] ??= {})[lib.id] = id;
+      }
+    }
+    return [for (final e in byName.entries) GenreRef(accountId: account.id, name: names[e.key]!, refs: e.value)];
+  }
+
+  @override
+  Future<List<MediaItem>> genreItems(GenreRef genre, {int limit = 300}) async {
+    final lists = await Future.wait(
+      genre.refs.entries.map(
+        (e) => _container('/library/sections/${e.key}/all', {
+          'genre': e.value,
+          'sort': 'audienceRating:desc',
+          'X-Plex-Container-Start': 0,
+          'X-Plex-Container-Size': limit,
+        }).then(_items).catchError((Object _) => <MediaItem>[]),
+      ),
+    );
+    return lists.expand((l) => l).toList();
+  }
+
+  @override
   Future<List<MediaItem>> similar(MediaItem item, {int limit = 20}) async =>
       _items(await _container('/library/metadata/${item.id}/similar', {'count': limit}));
 
@@ -93,7 +131,7 @@ class PlexServer implements MediaServer {
       final kind = switch (jStr(d, 'type')) {
         'movie' => LibraryKind.movies,
         'show' => LibraryKind.shows,
-        'artist' => LibraryKind.music,
+        'artist' when kMusicEnabled => LibraryKind.music,
         _ => null,
       };
       if (kind == null) continue;
@@ -167,7 +205,10 @@ class PlexServer implements MediaServer {
     final c = await _container('/hubs/search', {'query': query, 'limit': 12});
     final out = <MediaItem>[];
     for (final hub in jList(c, 'Hub').whereType<Map>()) {
-      if (!const {'movie', 'show', 'episode', 'album', 'collection'}.contains(jStr(hub, 'type'))) continue;
+      final type = jStr(hub, 'type');
+      final wanted =
+          const {'movie', 'show', 'episode', 'collection'}.contains(type) || (kMusicEnabled && type == 'album');
+      if (!wanted) continue;
       out.addAll(jList(hub, 'Metadata').whereType<Map>().map(parseItem));
     }
     return out;

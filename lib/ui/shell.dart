@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../core/state.dart';
 import '../theme/mediafy_theme.dart';
 import 'common.dart';
+import 'genres_screen.dart';
 import 'home_screen.dart';
 import 'library_screen.dart';
 import 'search_screen.dart';
@@ -16,6 +17,7 @@ import 'theme_picker.dart';
 const _destinations = [
   (icon: Icons.auto_awesome_outlined, selected: Icons.auto_awesome, label: 'For You'),
   (icon: Icons.video_library_outlined, selected: Icons.video_library_rounded, label: 'Library'),
+  (icon: Icons.category_outlined, selected: Icons.category_rounded, label: 'Genres'),
   (icon: Icons.search_rounded, selected: Icons.search_rounded, label: 'Search'),
   (icon: Icons.settings_outlined, selected: Icons.settings_rounded, label: 'Settings'),
 ];
@@ -37,7 +39,7 @@ class _AppShellState extends ConsumerState<AppShell> {
   /// overlay bars can gain a solid / frosted backing.
   bool _scrolled = false;
 
-  static const _pages = [HomeScreen(), LibraryScreen(), SearchScreen(), SettingsScreen()];
+  static const _pages = [HomeScreen(), LibraryScreen(), GenresScreen(), SearchScreen(), SettingsScreen()];
 
   @override
   Widget build(BuildContext context) {
@@ -230,7 +232,7 @@ class _CinemaBar extends StatelessWidget {
           children: [
             const MediafyWordmark(size: 26),
             const SizedBox(width: 40),
-            for (var i = 0; i < 2; i++)
+            for (var i = 0; i < 3; i++)
               TextButton(
                 onPressed: () => onTap(i),
                 child: Text(
@@ -245,13 +247,13 @@ class _CinemaBar extends StatelessWidget {
             const Spacer(),
             IconButton(
               tooltip: 'Search',
-              onPressed: () => onTap(2),
-              icon: Icon(Icons.search_rounded, color: tab == 2 ? look.text : look.textDim),
+              onPressed: () => onTap(3),
+              icon: Icon(Icons.search_rounded, color: tab == 3 ? look.text : look.textDim),
             ),
             IconButton(
               tooltip: 'Settings',
-              onPressed: () => onTap(3),
-              icon: Icon(Icons.settings_rounded, color: tab == 3 ? look.text : look.textDim),
+              onPressed: () => onTap(4),
+              icon: Icon(Icons.settings_rounded, color: tab == 4 ? look.text : look.textDim),
             ),
           ],
         ),

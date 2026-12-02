@@ -41,6 +41,12 @@ abstract class MediaServer {
   /// Unwatched movies and shows, best rated first. The For You candidate pool.
   Future<List<MediaItem>> unwatched({int limit = 200});
 
+  /// Genres used by movies and shows.
+  Future<List<GenreRef>> genres();
+
+  /// Movies and shows in a genre, best rated first.
+  Future<List<MediaItem>> genreItems(GenreRef genre, {int limit = 300});
+
   /// Titles the server considers similar ("More like this").
   Future<List<MediaItem>> similar(MediaItem item, {int limit = 20});
 
