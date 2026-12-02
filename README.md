@@ -72,9 +72,8 @@ sudo dnf install ffmpeg-devel mpv-devel
 MEDIAFY_TEST_CLIP=/path/to/video.mkv flutter test integration_test/player_test.dart -d linux
 ```
 
-**CI** (`.github/workflows/build.yml`): every push runs the tests and builds Linux and Android. Windows, macOS and
-iOS build on demand (Actions → build → Run workflow) and for `v*` tags, since a private repo pays 2× for Windows
-and 10× for macOS runner minutes. Builds are downloadable from each run's Artifacts.
+**CI** (`.github/workflows/build.yml`): every push to `main` runs the tests and builds Linux, Android, Windows,
+macOS and iOS (unsigned). Builds are downloadable from each run's Artifacts.
 
 **Material library:** the app uses `package:material_ui`. media_kit_video's controls still use the framework's
 deprecated `package:flutter/material.dart`, so `player_screen.dart` alone imports it (as `fm`) and gives the

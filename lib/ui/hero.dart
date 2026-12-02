@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../core/models.dart';
 import '../theme/mediafy_theme.dart';
+import 'cards.dart';
 import 'common.dart';
 import 'details_screen.dart';
 import 'player_screen.dart';
@@ -318,14 +319,37 @@ class _HeroText extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.start,
       mainAxisSize: MainAxisSize.min,
       children: [
+        // "Top pick for you": a gradient pill in Wave, an accent label in
+        // Cinema, a quiet caption in Glass.
         if (look.accentGradient != null)
           Container(
             margin: const EdgeInsets.only(bottom: 12),
             padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
             decoration: BoxDecoration(gradient: look.accentGradient, borderRadius: BorderRadius.circular(999)),
             child: const Text(
-              'FEATURED',
+              'TOP PICK FOR YOU',
               style: TextStyle(color: Colors.white, fontSize: 11, fontWeight: FontWeight.w800, letterSpacing: 1.2),
+            ),
+          )
+        else
+          Padding(
+            padding: const EdgeInsets.only(bottom: 10),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(Icons.auto_awesome, size: 15, color: look.id == 'cinema' ? look.accent : look.textDim),
+                const SizedBox(width: 6),
+                Text(
+                  look.id == 'cinema' ? 'TOP PICK FOR YOU' : 'Top pick for you',
+                  style: TextStyle(
+                    color: look.id == 'cinema' ? Colors.white : look.textDim,
+                    fontSize: look.id == 'cinema' ? 12 : 14,
+                    fontWeight: look.id == 'cinema' ? FontWeight.w800 : FontWeight.w500,
+                    letterSpacing: look.id == 'cinema' ? 1.4 : 0,
+                  ),
+                ),
+                if (item.alsoOn.isNotEmpty) ...[const SizedBox(width: 10), ServersBadge(count: item.alsoOn.length + 1)],
+              ],
             ),
           ),
         if (item.logoUrl != null)

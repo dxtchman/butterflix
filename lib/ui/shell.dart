@@ -11,9 +11,10 @@ import 'library_screen.dart';
 import 'search_screen.dart';
 import 'settings_screen.dart';
 import 'sign_in_screen.dart';
+import 'theme_picker.dart';
 
 const _destinations = [
-  (icon: Icons.home_outlined, selected: Icons.home_rounded, label: 'Home'),
+  (icon: Icons.auto_awesome_outlined, selected: Icons.auto_awesome, label: 'For You'),
   (icon: Icons.video_library_outlined, selected: Icons.video_library_rounded, label: 'Library'),
   (icon: Icons.search_rounded, selected: Icons.search_rounded, label: 'Search'),
   (icon: Icons.settings_outlined, selected: Icons.settings_rounded, label: 'Settings'),
@@ -46,7 +47,10 @@ class _AppShellState extends ConsumerState<AppShell> {
       error: (e, _) => LookBackground(
         child: CenteredMessage(icon: Icons.error_outline, title: "Couldn't read saved servers", body: '$e'),
       ),
-      data: (list) => list.isEmpty ? const SignInScreen(welcome: true) : _shell(context),
+      data: (list) {
+        if (list.isNotEmpty) return _shell(context);
+        return ref.watch(onboardedProvider) ? const SignInScreen(welcome: true) : const ThemePickerScreen();
+      },
     );
   }
 

@@ -1,3 +1,5 @@
+import 'dart:math';
+
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -6,6 +8,7 @@ import '../core/state.dart';
 import '../theme/mediafy_theme.dart';
 import 'cards.dart';
 import 'common.dart';
+import 'details_screen.dart';
 
 /// Every library on every server, one at a time, as an endless grid.
 class LibraryScreen extends ConsumerStatefulWidget {
@@ -18,6 +21,7 @@ class LibraryScreen extends ConsumerStatefulWidget {
 class _LibraryScreenState extends ConsumerState<LibraryScreen> {
   MediaLibrary? _library;
   LibrarySort _sort = LibrarySort.title;
+  bool _unwatched = false;
   final _items = <MediaItem>[];
   int _total = 0;
   bool _loading = false;
@@ -26,10 +30,11 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
 
   static const _page = 60;
 
-  void _choose(MediaLibrary library, {LibrarySort? sort}) {
+  void _choose(MediaLibrary library, {LibrarySort? sort, bool? unwatched}) {
     setState(() {
       _library = library;
       _sort = sort ?? _sort;
+      _unwatched = unwatched ?? _unwatched;
       _items.clear();
       _total = 0;
       _error = null;
@@ -50,7 +55,7 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
       final page = await serverOf(
         ref,
         library.accountId,
-      ).libraryItems(library, start: _items.length, limit: _page, sort: _sort);
+      ).libraryItems(library, start: _items.length, limit: _page, sort: _sort, unwatchedOnly: _unwatched);
       if (!mounted || generation != _generation) return;
       setState(() {
         _items.addAll(page.items);
@@ -61,6 +66,14 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
     } finally {
       if (mounted && generation == _generation) setState(() => _loading = false);
     }
+  }
+
+  /// Opens a random unwatched title from what's loaded (or anything, if
+  /// everything has been watched).
+  void _surprise() {
+    final fresh = _items.where((i) => !i.played).toList();
+    final pick = (fresh.isEmpty ? _items : fresh)[Random().nextInt(fresh.isEmpty ? _items.length : fresh.length)];
+    openItem(context, pick);
   }
 
   @override
@@ -118,6 +131,23 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
                         children: [
                           Text(_total > 0 ? '$_total titles' : '', style: TextStyle(color: look.textDim)),
                           const Spacer(),
+                          FilterChip(
+                            label: const Text('Unwatched'),
+                            selected: _unwatched,
+                            showCheckmark: false,
+                            avatar: Icon(
+                              _unwatched ? Icons.visibility_off_rounded : Icons.visibility_outlined,
+                              size: 16,
+                            ),
+                            onSelected: (v) => _library == null ? null : _choose(_library!, unwatched: v),
+                          ),
+                          const SizedBox(width: 8),
+                          IconButton(
+                            tooltip: 'Surprise me',
+                            icon: const Icon(Icons.shuffle_rounded),
+                            onPressed: _items.isEmpty ? null : _surprise,
+                          ),
+                          const SizedBox(width: 4),
                           PopupMenuButton<LibrarySort>(
                             tooltip: 'Sort',
                             initialValue: _sort,

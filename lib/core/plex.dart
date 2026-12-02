@@ -29,9 +29,59 @@ class PlexServer implements MediaServer {
   Uri _u(String path, [Map<String, Object?>? q]) => buildUri(account.baseUrl, path, q);
 
   Future<Map> _container(String path, [Map<String, Object?>? q]) async {
-    final json = await _api.get(_u(path, q), headers: _headers);
+    // includeGuids adds imdb/tmdb ids, used to match titles across servers.
+    final json = await _api.get(_u(path, {'includeGuids': 1, ...?q}), headers: _headers);
     return json is Map ? jMap(json, 'MediaContainer') : const {};
   }
+
+  Future<List<MediaLibrary>> _videoLibraries() async =>
+      (await libraries()).where((l) => l.kind == LibraryKind.movies || l.kind == LibraryKind.shows).toList();
+
+  Future<List<MediaItem>> _fromLibraries(Map<String, Object?> Function(MediaLibrary) query) async {
+    final libs = await _videoLibraries();
+    final lists = await Future.wait(
+      libs.map(
+        (l) =>
+            _container('/library/sections/${l.id}/all', query(l)).then(_items).catchError((Object _) => <MediaItem>[]),
+      ),
+    );
+    return lists.expand((l) => l).toList();
+  }
+
+  @override
+  Future<List<MediaItem>> history({int limit = 40}) async {
+    // Watched movies (type 1) and episodes (type 4), most recently viewed.
+    final items = await _fromLibraries(
+      (l) => {
+        'type': l.kind == LibraryKind.movies ? 1 : 4,
+        'unwatched': 0,
+        'sort': 'lastViewedAt:desc',
+        'X-Plex-Container-Start': 0,
+        'X-Plex-Container-Size': limit,
+      },
+    );
+    items.sort((a, b) => (b.lastPlayed ?? DateTime(0)).compareTo(a.lastPlayed ?? DateTime(0)));
+    return items.take(limit).toList();
+  }
+
+  @override
+  Future<List<MediaItem>> unwatched({int limit = 200}) async {
+    final items = await _fromLibraries(
+      (l) => {
+        'type': l.kind == LibraryKind.movies ? 1 : 2,
+        'unwatched': 1,
+        'sort': 'audienceRating:desc',
+        'X-Plex-Container-Start': 0,
+        'X-Plex-Container-Size': limit,
+      },
+    );
+    items.sort((a, b) => (b.communityRating ?? 0).compareTo(a.communityRating ?? 0));
+    return items.take(limit).toList();
+  }
+
+  @override
+  Future<List<MediaItem>> similar(MediaItem item, {int limit = 20}) async =>
+      _items(await _container('/library/metadata/${item.id}/similar', {'count': limit}));
 
   List<MediaItem> _items(Map container) => jList(container, 'Metadata').whereType<Map>().map(parseItem).toList();
 
@@ -83,6 +133,7 @@ class PlexServer implements MediaServer {
     int start = 0,
     int limit = 60,
     LibrarySort sort = LibrarySort.title,
+    bool unwatchedOnly = false,
   }) async {
     final c = await _container('/library/sections/${library.id}/all', {
       'sort': switch (sort) {
@@ -92,6 +143,7 @@ class PlexServer implements MediaServer {
         LibrarySort.rating => 'audienceRating:desc',
       },
       if (library.kind == LibraryKind.music) 'type': 9, // albums rather than artists
+      if (unwatchedOnly) 'unwatched': 1,
       'X-Plex-Container-Start': start,
       'X-Plex-Container-Size': limit,
     });
@@ -235,6 +287,77 @@ class PlexServer implements MediaServer {
       seasonNumber: isEpisode ? jInt(j, 'parentIndex') : (type == MediaType.season ? jInt(j, 'index') : null),
       episodeNumber: isEpisode ? jInt(j, 'index') : null,
       genres: jList(j, 'Genre').whereType<Map>().map((g) => jStr(g, 'tag') ?? '').where((g) => g.isNotEmpty).toList(),
+      serverName: account.serverName,
+      providerIds: {
+        for (final g in jList(j, 'Guid').whereType<Map>())
+          if ((jStr(g, 'id') ?? '').contains('://'))
+            jStr(g, 'id')!.split('://').first: jStr(g, 'id')!.split('://').last,
+      },
+      people: [
+        for (final r in jList(j, 'Role').whereType<Map>())
+          Person(
+            name: jStr(r, 'tag') ?? '',
+            role: jStr(r, 'role'),
+            imageUrl: (jStr(r, 'thumb') ?? '').startsWith('http')
+                ? jStr(r, 'thumb')
+                : _image(jStr(r, 'thumb'), 240, 240),
+          ),
+        for (final d in jList(j, 'Director').whereType<Map>())
+          Person(name: jStr(d, 'tag') ?? '', role: 'Director', kind: PersonKind.director),
+        for (final w in jList(j, 'Writer').whereType<Map>())
+          Person(name: jStr(w, 'tag') ?? '', role: 'Writer', kind: PersonKind.writer),
+      ],
+      stream: _streamInfo(j),
+      tagline: jStr(j, 'tagline'),
+    );
+  }
+
+  static StreamInfo? _streamInfo(Map j) {
+    final media = jList(j, 'Media').whereType<Map>().firstOrNull;
+    if (media == null) return null;
+    final streams = [
+      for (final part in jList(media, 'Part').whereType<Map>()) ...jList(part, 'Stream').whereType<Map>(),
+    ];
+    final video = streams.where((s) => jInt(s, 'streamType') == 1).firstOrNull;
+    final audio = streams.where((s) => jInt(s, 'streamType') == 2).firstOrNull;
+    final videoTitle = '${video?['displayTitle'] ?? ''} ${video?['extendedDisplayTitle'] ?? ''}'.toLowerCase();
+    final hdr = video?['DOVIPresent'] == true || videoTitle.contains('dovi') || videoTitle.contains('dolby vision')
+        ? 'Dolby Vision'
+        : videoTitle.contains('hdr10+')
+        ? 'HDR10+'
+        : videoTitle.contains('hlg')
+        ? 'HLG'
+        : videoTitle.contains('hdr') || video?['colorTrc'] == 'smpte2084'
+        ? 'HDR10'
+        : null;
+    final audioTitle = '${audio?['displayTitle'] ?? ''} ${audio?['extendedDisplayTitle'] ?? ''}'.toLowerCase();
+    final codec = (jStr(media, 'audioCodec') ?? '').toLowerCase();
+    final audioLabel = audioTitle.contains('atmos')
+        ? 'Atmos'
+        : audioTitle.contains('dts:x')
+        ? 'DTS:X'
+        : switch (codec) {
+            'truehd' => 'TrueHD',
+            'dca' || 'dts' => audioTitle.contains('ma') ? 'DTS-HD MA' : 'DTS',
+            'eac3' => 'Dolby Digital+',
+            'ac3' => 'Dolby Digital',
+            'flac' => 'FLAC',
+            '' => null,
+            _ => codec.toUpperCase(),
+          };
+    final res = (jStr(media, 'videoResolution') ?? '').toLowerCase();
+    return StreamInfo(
+      resolution: switch (res) {
+        '4k' => '4K',
+        '1080' => '1080p',
+        '720' => '720p',
+        '' => StreamInfo.resolutionFor(jInt(media, 'width'), jInt(media, 'height')),
+        _ => 'SD',
+      },
+      hdr: hdr,
+      videoCodec: jStr(media, 'videoCodec')?.toUpperCase(),
+      audio: audioLabel,
+      channels: StreamInfo.channelsFor(jInt(media, 'audioChannels')),
     );
   }
 }

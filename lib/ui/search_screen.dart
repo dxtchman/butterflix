@@ -31,7 +31,30 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
 
   void _changed(String text) {
     _debounce?.cancel();
-    _debounce = Timer(const Duration(milliseconds: 350), () => setState(() => _query = text.trim()));
+    _debounce = Timer(const Duration(milliseconds: 350), () {
+      setState(() => _query = text.trim());
+      _remember(text.trim());
+    });
+  }
+
+  static const _recentKey = 'search.recent';
+
+  List<String> get _recent => ref.read(prefsProvider).getStringList(_recentKey) ?? const [];
+
+  /// Keeps the last eight searches (three letters or more) on this device.
+  void _remember(String q) {
+    if (q.length < 3) return;
+    final list = [
+      q,
+      ..._recent.where((r) => r.toLowerCase() != q.toLowerCase() && !q.toLowerCase().startsWith(r.toLowerCase())),
+    ];
+    ref.read(prefsProvider).setStringList(_recentKey, list.take(8).toList());
+  }
+
+  void _use(String q) {
+    _controller.text = q;
+    _controller.selection = TextSelection.collapsed(offset: q.length);
+    setState(() => _query = q);
   }
 
   @override
@@ -57,6 +80,10 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
                     controller: _controller,
                     autofocus: context.isWide,
                     onChanged: _changed,
+                    onSubmitted: (q) {
+                      setState(() => _query = q.trim());
+                      _remember(q.trim());
+                    },
                     textInputAction: TextInputAction.search,
                     decoration: InputDecoration(
                       hintText: 'Movies, shows, episodes, albums',
@@ -87,11 +114,44 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
           ],
           data: (items) {
             if (_query.length < 2) {
+              final recent = _recent;
               return [
                 SliverToBoxAdapter(
                   child: Padding(
                     padding: EdgeInsets.symmetric(horizontal: side),
-                    child: Text('Type at least two letters.', style: TextStyle(color: look.textDim)),
+                    child: recent.isEmpty
+                        ? Text('Searches every server you are signed in to.', style: TextStyle(color: look.textDim))
+                        : Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Row(
+                                children: [
+                                  Text('Recent', style: Theme.of(context).textTheme.titleMedium),
+                                  const Spacer(),
+                                  TextButton(
+                                    onPressed: () {
+                                      ref.read(prefsProvider).remove(_recentKey);
+                                      setState(() {});
+                                    },
+                                    child: const Text('Clear'),
+                                  ),
+                                ],
+                              ),
+                              const SizedBox(height: 8),
+                              Wrap(
+                                spacing: 8,
+                                runSpacing: 8,
+                                children: [
+                                  for (final r in recent)
+                                    ActionChip(
+                                      avatar: const Icon(Icons.history_rounded, size: 16),
+                                      label: Text(r),
+                                      onPressed: () => _use(r),
+                                    ),
+                                ],
+                              ),
+                            ],
+                          ),
                   ),
                 ),
               ];
@@ -103,22 +163,24 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
                 ),
               ];
             }
+            // One row per kind, best matches first within each.
+            List<MediaItem> of(Set<MediaType> types) => items.where((i) => types.contains(i.type)).toList();
+            final groups = [
+              ('Movies', of({MediaType.movie, MediaType.video}), RowShape.poster),
+              ('Shows', of({MediaType.series}), RowShape.poster),
+              ('Episodes', of({MediaType.episode}), RowShape.landscape),
+              ('Collections', of({MediaType.collection, MediaType.folder, MediaType.playlist}), RowShape.poster),
+              ('Albums', of({MediaType.album, MediaType.artist}), RowShape.square),
+            ].where((g) => g.$2.isNotEmpty);
             return [
-              SliverPadding(
-                padding: EdgeInsets.symmetric(horizontal: side),
-                sliver: SliverGrid.builder(
-                  gridDelegate: SliverGridDelegateWithMaxCrossAxisExtent(
-                    maxCrossAxisExtent: context.isWide ? 190 : 140,
-                    mainAxisSpacing: 18,
-                    crossAxisSpacing: 16,
-                    childAspectRatio: 0.56,
-                  ),
-                  itemCount: items.length,
-                  itemBuilder: (context, i) => LayoutBuilder(
-                    builder: (context, box) =>
-                        PosterCard(item: items[i], width: box.maxWidth, square: items[i].type == MediaType.album),
-                  ),
-                ),
+              SliverList.list(
+                children: [
+                  for (final (title, list, shape) in groups)
+                    MediaRow(
+                      row: HomeRow(title: '$title  ·  ${list.length}', items: list, shape: shape),
+                      sidePadding: side,
+                    ),
+                ],
               ),
             ];
           },

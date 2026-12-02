@@ -62,6 +62,7 @@ class LandscapeCard extends StatelessWidget {
                   ],
                 ),
               ),
+            if (item.alsoOn.isNotEmpty) Positioned(top: 8, left: 8, child: ServersBadge(count: item.alsoOn.length + 1)),
             if (progress != null) Positioned(left: 0, right: 0, bottom: 0, child: ProgressStripe(value: progress)),
           ],
         ),
@@ -129,6 +130,8 @@ class PosterCard extends StatelessWidget {
                         right: 8,
                         child: _Badge(child: played ? const Icon(Icons.check, size: 14) : Text('$unplayed')),
                       ),
+                    if (item.alsoOn.isNotEmpty)
+                      Positioned(top: 8, left: 8, child: ServersBadge(count: item.alsoOn.length + 1)),
                     if (item.progress != null)
                       Positioned(left: 0, right: 0, bottom: 0, child: ProgressStripe(value: item.progress!)),
                   ],
@@ -212,7 +215,10 @@ class MediaRow extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Padding(padding: EdgeInsets.fromLTRB(sidePadding, 18, sidePadding, 4), child: _RowTitle(row.title)),
+        Padding(
+          padding: EdgeInsets.fromLTRB(sidePadding, 18, sidePadding, 4),
+          child: _RowTitle(row.title, subtitle: row.subtitle),
+        ),
         SizedBox(
           height: height,
           child: ListView.separated(
@@ -235,9 +241,10 @@ class MediaRow extends StatelessWidget {
 }
 
 class _RowTitle extends StatelessWidget {
-  const _RowTitle(this.text);
+  const _RowTitle(this.text, {this.subtitle});
 
   final String text;
+  final String? subtitle;
 
   @override
   Widget build(BuildContext context) {
@@ -248,18 +255,55 @@ class _RowTitle extends StatelessWidget {
       _ => const TextStyle(fontSize: 20, fontWeight: FontWeight.w700),
     };
     final title = Text(text, style: style.copyWith(color: look.text));
-    if (look.accentGradient == null) return title;
+    final reason = subtitle == null
+        ? null
+        : Padding(
+            padding: const EdgeInsets.only(top: 2),
+            child: Text(subtitle!, style: TextStyle(color: look.textDim, fontSize: 13)),
+          );
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         title,
-        const SizedBox(height: 6),
-        Container(
-          width: 36,
-          height: 3,
-          decoration: BoxDecoration(gradient: look.accentGradient, borderRadius: BorderRadius.circular(2)),
-        ),
+        ?reason,
+        if (look.accentGradient != null) ...[
+          const SizedBox(height: 6),
+          Container(
+            width: 36,
+            height: 3,
+            decoration: BoxDecoration(gradient: look.accentGradient, borderRadius: BorderRadius.circular(2)),
+          ),
+        ],
       ],
+    );
+  }
+}
+
+/// "On 2 servers" marker for titles found on more than one server.
+class ServersBadge extends StatelessWidget {
+  const ServersBadge({super.key, required this.count});
+
+  final int count;
+
+  @override
+  Widget build(BuildContext context) {
+    return Tooltip(
+      message: 'On $count servers',
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
+        decoration: BoxDecoration(color: Colors.black.withValues(alpha: 0.65), borderRadius: BorderRadius.circular(10)),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const Icon(Icons.dns_rounded, size: 12, color: Colors.white),
+            const SizedBox(width: 4),
+            Text(
+              '$count',
+              style: const TextStyle(color: Colors.white, fontSize: 11, fontWeight: FontWeight.w700),
+            ),
+          ],
+        ),
+      ),
     );
   }
 }

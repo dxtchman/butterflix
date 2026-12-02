@@ -1,9 +1,7 @@
 name: build
 
-# Every push: tests plus the Linux and Android builds (cheap runners).
-# Windows, macOS and iOS run on demand (Actions tab -> build -> Run workflow)
-# and for version tags, because on a private repo GitHub bills Windows
-# minutes at 2x and macOS minutes at 10x against the free monthly quota.
+# Every push to main builds all platforms (Actions minutes are free for
+# public repos). Download builds from a run's Artifacts.
 on:
   push:
     branches: [main]
@@ -68,7 +66,6 @@ jobs:
 
   windows:
     needs: test
-    if: github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/v')
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
@@ -84,7 +81,6 @@ jobs:
 
   macos:
     needs: test
-    if: github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/v')
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@v4
@@ -100,7 +96,6 @@ jobs:
 
   ios:
     needs: test
-    if: github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/v')
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@v4

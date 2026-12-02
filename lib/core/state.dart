@@ -6,10 +6,13 @@ import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'demo.dart';
+import 'for_you.dart';
 import 'jellyfin.dart';
 import 'media_server.dart';
 import 'models.dart';
 import 'plex.dart';
+
+export 'for_you.dart' show HomeData;
 
 /// Overridden in main() once preferences are loaded.
 final prefsProvider = Provider<SharedPreferences>((ref) => throw UnimplementedError('prefsProvider'));
@@ -37,6 +40,19 @@ class ThemeChoice extends Notifier<String> {
 }
 
 final themeChoiceProvider = NotifierProvider<ThemeChoice, String>(ThemeChoice.new);
+
+/// Whether first-launch theme picking is done.
+class Onboarded extends Notifier<bool> {
+  @override
+  bool build() => ref.watch(prefsProvider).getBool('onboarded') ?? false;
+
+  void set(bool value) {
+    state = value;
+    ref.read(prefsProvider).setBool('onboarded', value);
+  }
+}
+
+final onboardedProvider = NotifierProvider<Onboarded, bool>(Onboarded.new);
 
 // --------------------------------------------------------------- accounts
 
@@ -79,14 +95,16 @@ class AccountStore {
 
   Future<void> forget(ServerAccount account) async {
     try {
-      await _secure.delete(key: 'token.${account.id}');
+      await _secure.delete(key: 'token.${account.id}').timeout(const Duration(seconds: 8));
     } catch (_) {}
     await _prefs.remove('token.fallback.${account.id}');
   }
 
   Future<String> _readToken(String id) async {
     try {
-      final t = await _secure.read(key: 'token.$id');
+      // A keyring that never answers (e.g. an unlock prompt left open)
+      // must not leave the app on a spinner.
+      final t = await _secure.read(key: 'token.$id').timeout(const Duration(seconds: 8));
       if (t != null) return t;
     } catch (e) {
       debugPrint('Keyring read failed: $e');
@@ -96,7 +114,7 @@ class AccountStore {
 
   Future<void> _writeToken(String id, String token) async {
     try {
-      await _secure.write(key: 'token.$id', value: token);
+      await _secure.write(key: 'token.$id', value: token).timeout(const Duration(seconds: 8));
       await _prefs.remove('token.fallback.$id');
     } catch (e) {
       debugPrint('Keyring write failed, keeping token in preferences: $e');
@@ -141,7 +159,7 @@ final serversProvider = Provider<Map<String, MediaServer>>((ref) {
       a.id: switch (a.kind) {
         ServerKind.jellyfin || ServerKind.emby => EmbyFamilyServer(a, client, api),
         ServerKind.plex => PlexServer(a, client, api),
-        ServerKind.demo => DemoServer(),
+        ServerKind.demo => DemoServer(a),
       },
   };
 });
@@ -154,98 +172,86 @@ MediaServer serverOf(WidgetRef ref, String accountId) {
 
 // ------------------------------------------------------------------ home
 
-class HomeData {
-  const HomeData({required this.featured, required this.rows, required this.problems});
-
-  final List<MediaItem> featured;
-  final List<HomeRow> rows;
-
-  /// One line per server that failed to load, shown above the rows.
-  final List<String> problems;
-}
-
-class _ServerHome {
-  _ServerHome(this.server);
-
-  final MediaServer server;
-  List<MediaItem> resume = const [];
-  List<MediaItem> next = const [];
-  List<(MediaLibrary, List<MediaItem>)> latest = const [];
-  String? problem;
-}
-
-Future<_ServerHome> _loadServer(MediaServer server) async {
-  final out = _ServerHome(server);
+/// Everything For You needs from one server, fetched in parallel. Any part
+/// that fails is left empty so one slow endpoint can't blank the page.
+Future<ServerSnapshot> loadSnapshot(MediaServer server) async {
+  Future<List<T>> soft<T>(Future<List<T>> f) => f.catchError((Object _) => <T>[]);
   try {
-    final libraries = server.libraries();
-    final resume = server.continueWatching();
-    final next = server.nextUp().catchError((Object _) => <MediaItem>[]);
-    final libs = await libraries;
-    out.latest = await Future.wait(
-      libs.map((l) async {
-        try {
-          return (l, await server.latest(l));
-        } catch (_) {
-          return (l, <MediaItem>[]);
-        }
-      }),
+    final libsF = server.libraries();
+    final resumeF = server.continueWatching();
+    final nextF = soft(server.nextUp());
+    final historyF = soft(server.history(limit: 40));
+    final poolF = soft(server.unwatched(limit: 200));
+    final libs = await libsF;
+    final latestF = Future.wait(libs.map((l) async => (l, await soft(server.latest(l)))));
+
+    // Episodes rarely carry genres; borrow them from their series, which
+    // also become the "Because you watched" seeds.
+    final history = await historyF;
+    final seriesIds = <String>[];
+    for (final h in history) {
+      final id = h.seriesId;
+      if (h.type == MediaType.episode && id != null && !seriesIds.contains(id) && seriesIds.length < 4) {
+        seriesIds.add(id);
+      }
+    }
+    final found = await Future.wait(
+      seriesIds.map((id) => server.item(id).then<MediaItem?>((v) => v).catchError((Object _) => null)),
     );
-    out.resume = await resume;
-    out.next = await next;
+    final series = {for (final s in found.nonNulls) s.id: s};
+    final enriched = [
+      for (final h in history)
+        if (h.type == MediaType.episode && h.genres.isEmpty && series[h.seriesId] != null)
+          MediaItem(
+            accountId: h.accountId,
+            id: h.id,
+            type: h.type,
+            title: h.title,
+            seriesId: h.seriesId,
+            seriesTitle: h.seriesTitle,
+            seasonNumber: h.seasonNumber,
+            episodeNumber: h.episodeNumber,
+            lastPlayed: h.lastPlayed,
+            played: true,
+            genres: series[h.seriesId]!.genres,
+            serverName: h.serverName,
+          )
+        else
+          h,
+    ];
+
+    final seedItems = <MediaItem>[];
+    for (final h in history) {
+      final seed = h.type == MediaType.episode ? series[h.seriesId] : h;
+      if (seed != null && !seedItems.any((s) => s.id == seed.id) && seedItems.length < 3) seedItems.add(seed);
+    }
+    final seeds = await Future.wait(seedItems.map((s) async => (s, await soft(server.similar(s, limit: 20)))));
+
+    return ServerSnapshot(
+      serverName: server.account.serverName,
+      resume: await resumeF,
+      next: await nextF,
+      latest: await latestF,
+      history: enriched,
+      pool: await poolF,
+      seeds: seeds,
+    );
   } catch (e) {
-    out.problem = '${server.account.serverName}: $e';
+    return ServerSnapshot(serverName: server.account.serverName, problem: '${server.account.serverName}: $e');
   }
-  return out;
 }
 
 final homeProvider = FutureProvider<HomeData>((ref) async {
   final servers = ref.watch(serversProvider).values.toList();
-  final results = await Future.wait(servers.map(_loadServer));
-  final multi = servers.length > 1;
+  final snaps = await Future.wait(servers.map(loadSnapshot));
+  return buildForYou(snaps);
+});
 
-  final resume = results.expand((r) => r.resume).toList()
-    ..sort((a, b) => (b.lastPlayed ?? DateTime(0)).compareTo(a.lastPlayed ?? DateTime(0)));
-  final seen = resume.map((i) => i.key).toSet();
-  final next = results.expand((r) => r.next).where((i) => seen.add(i.key)).toList();
-
-  final rows = <HomeRow>[
-    if (resume.isNotEmpty)
-      HomeRow(title: 'Continue watching', items: resume, shape: RowShape.landscape, showProgress: true),
-    if (next.isNotEmpty) HomeRow(title: 'Next up', items: next, shape: RowShape.landscape),
-    for (final r in results)
-      for (final (lib, items) in r.latest)
-        if (items.isNotEmpty)
-          HomeRow(
-            title: 'Recently added in ${lib.title}${multi ? ' · ${lib.serverName}' : ''}',
-            items: items,
-            shape: lib.kind == LibraryKind.music ? RowShape.square : RowShape.poster,
-          ),
-  ];
-
-  // Hero picks: newest movies and shows, one library at a time so a single
-  // big library doesn't take every slot. Prefer items with backdrops.
-  final pools = [
-    for (final r in results)
-      for (final (lib, items) in r.latest)
-        if (lib.kind != LibraryKind.music)
-          items.where((i) => i.type == MediaType.movie || i.type == MediaType.series).toList(),
-  ];
-  final featured = <MediaItem>[];
-  for (var i = 0; featured.length < 6 && pools.any((p) => p.length > i); i++) {
-    for (final p in pools) {
-      if (p.length > i && featured.length < 6) featured.add(p[i]);
-    }
-  }
-  final withArt = featured.where((i) => i.backdropUrl != null).toList();
-
-  return HomeData(
-    featured: withArt.length >= 3 ? withArt : featured,
-    rows: rows,
-    problems: [
-      for (final r in results)
-        if (r.problem != null) r.problem!,
-    ],
-  );
+/// Library count per server, as a cheap "is it reachable" check for Settings.
+final serverStatusProvider = FutureProvider.autoDispose.family<int, String>((ref, accountId) async {
+  final server = ref.watch(serversProvider)[accountId];
+  if (server == null) throw ApiException('Not signed in');
+  return (await server.libraries()).length;
 });
 
 final librariesProvider = FutureProvider<List<MediaLibrary>>((ref) async {
@@ -268,11 +274,25 @@ final childrenProvider = FutureProvider.autoDispose.family<List<MediaItem>, Medi
   return server.children(parent);
 });
 
+/// "More like this", merged across servers: each server's own similar
+/// list for its copy of the title.
+final similarProvider = FutureProvider.autoDispose.family<List<MediaItem>, MediaItem>((ref, item) async {
+  final servers = ref.watch(serversProvider);
+  final copies = [item, ...item.alsoOn];
+  final lists = await Future.wait(
+    copies.map((c) {
+      final s = servers[c.accountId];
+      return s == null ? Future.value(<MediaItem>[]) : s.similar(c, limit: 20).catchError((Object _) => <MediaItem>[]);
+    }),
+  );
+  return mergeAcrossServers(lists.expand((l) => l)).where((m) => m.matchKey != item.matchKey).toList();
+});
+
 final searchProvider = FutureProvider.autoDispose.family<List<MediaItem>, String>((ref, query) async {
   if (query.trim().length < 2) return const [];
   final servers = ref.watch(serversProvider).values;
   final lists = await Future.wait(servers.map((s) => s.search(query.trim()).catchError((Object _) => <MediaItem>[])));
-  return lists.expand((l) => l).toList();
+  return mergeAcrossServers(lists.expand((l) => l));
 });
 
 /// Call after playback or marking played so rows and progress bars catch up.

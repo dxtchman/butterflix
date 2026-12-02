@@ -25,6 +25,7 @@ abstract class MediaServer {
     int start = 0,
     int limit = 60,
     LibrarySort sort = LibrarySort.title,
+    bool unwatchedOnly = false,
   });
 
   Future<MediaItem> item(String id);
@@ -33,6 +34,15 @@ abstract class MediaServer {
   Future<List<MediaItem>> children(MediaItem parent);
 
   Future<List<MediaItem>> search(String query);
+
+  /// Recently watched movies and episodes, newest first. Feeds For You.
+  Future<List<MediaItem>> history({int limit = 40});
+
+  /// Unwatched movies and shows, best rated first. The For You candidate pool.
+  Future<List<MediaItem>> unwatched({int limit = 200});
+
+  /// Titles the server considers similar ("More like this").
+  Future<List<MediaItem>> similar(MediaItem item, {int limit = 20});
 
   Future<PlaybackSession> startPlayback(MediaItem item, {Duration start = Duration.zero});
 

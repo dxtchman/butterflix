@@ -126,6 +126,12 @@ class MediaItem {
     this.unplayedCount,
     this.lastPlayed,
     this.added,
+    this.serverName = '',
+    this.providerIds = const {},
+    this.people = const [],
+    this.stream,
+    this.tagline,
+    this.alsoOn = const [],
   });
 
   final String accountId;
@@ -162,7 +168,40 @@ class MediaItem {
   final DateTime? lastPlayed;
   final DateTime? added;
 
+  /// Which server this copy lives on (for badges and the "Play from" list).
+  final String serverName;
+
+  /// External ids ("imdb" → "tt0133093", "tmdb" → "603") used to recognise
+  /// the same title on different servers.
+  final Map<String, String> providerIds;
+
+  /// Cast and crew; only filled in by [MediaServer.item].
+  final List<Person> people;
+
+  /// Resolution / HDR / audio of the file; only filled in by [MediaServer.item].
+  final StreamInfo? stream;
+
+  final String? tagline;
+
+  /// The same title on other signed-in servers.
+  final List<MediaItem> alsoOn;
+
   String get key => '$accountId/$id';
+
+  /// Identity across servers: external ids when known, otherwise
+  /// type + normalised title + year. Episodes match on series + S/E.
+  String get matchKey {
+    if (type == MediaType.episode) {
+      final series = (seriesTitle ?? '').toLowerCase().replaceAll(RegExp(r'[^a-z0-9]'), '');
+      return 'ep:$series:${seasonNumber ?? 0}:${episodeNumber ?? 0}';
+    }
+    for (final id in const ['imdb', 'tmdb', 'tvdb']) {
+      final v = providerIds[id];
+      if (v != null && v.isNotEmpty) return '${type.name}:$id:$v';
+    }
+    final norm = title.toLowerCase().replaceAll(RegExp(r'[^a-z0-9]'), '');
+    return '${type.name}:$norm:${year ?? ''}';
+  }
 
   bool get isPlayable => switch (type) {
     MediaType.movie || MediaType.episode || MediaType.video || MediaType.track => true,
@@ -205,7 +244,7 @@ class MediaItem {
   /// Best 16:9 image for landscape cards.
   String? get landscapeUrl => thumbUrl ?? backdropUrl;
 
-  MediaItem copyWith({Duration? resumePosition, bool? played}) => MediaItem(
+  MediaItem copyWith({Duration? resumePosition, bool? played, List<MediaItem>? alsoOn}) => MediaItem(
     accountId: accountId,
     id: id,
     type: type,
@@ -230,6 +269,12 @@ class MediaItem {
     unplayedCount: unplayedCount,
     lastPlayed: lastPlayed,
     added: added,
+    serverName: serverName,
+    providerIds: providerIds,
+    people: people,
+    stream: stream,
+    tagline: tagline,
+    alsoOn: alsoOn ?? this.alsoOn,
   );
 
   @override
@@ -239,12 +284,105 @@ class MediaItem {
   int get hashCode => Object.hash(key, type);
 }
 
+class Person {
+  const Person({required this.name, this.role, this.kind = PersonKind.actor, this.imageUrl});
+
+  final String name;
+
+  /// Character for actors, job for crew.
+  final String? role;
+  final PersonKind kind;
+  final String? imageUrl;
+}
+
+enum PersonKind { actor, director, writer, other }
+
+/// What the file is, summarised for badges.
+class StreamInfo {
+  const StreamInfo({this.resolution, this.hdr, this.videoCodec, this.audio, this.channels});
+
+  /// "4K", "1080p", "720p", "SD"
+  final String? resolution;
+
+  /// "Dolby Vision", "HDR10+", "HDR10", "HLG"
+  final String? hdr;
+  final String? videoCodec;
+
+  /// "Atmos", "TrueHD", "DTS-HD MA", "EAC3", "AAC"…
+  final String? audio;
+
+  /// "7.1", "5.1", "Stereo"
+  final String? channels;
+
+  List<String> get badges => [?resolution, ?hdr, ?audio, ?channels];
+
+  static String? resolutionFor(int? width, int? height) {
+    final w = width ?? 0, h = height ?? 0;
+    if (w >= 3200 || h >= 2000) return '4K';
+    if (w >= 1800 || h >= 1000) return '1080p';
+    if (w >= 1200 || h >= 700) return '720p';
+    if (w > 0) return 'SD';
+    return null;
+  }
+
+  static String? channelsFor(int? n) => switch (n) {
+    null || 0 => null,
+    1 => 'Mono',
+    2 => 'Stereo',
+    6 => '5.1',
+    7 => '6.1',
+    8 => '7.1',
+    _ => '$n ch',
+  };
+}
+
+/// Folds copies of the same title from different servers into one item
+/// (the first one seen, or the one with progress) with the rest in
+/// [MediaItem.alsoOn]. Keeps the original order.
+List<MediaItem> mergeAcrossServers(Iterable<MediaItem> items) {
+  final byKey = <String, int>{};
+  final out = <MediaItem>[];
+  for (final item in items) {
+    final k = item.matchKey;
+    final at = byKey[k];
+    if (at == null) {
+      byKey[k] = out.length;
+      out.add(item);
+      continue;
+    }
+    final kept = out[at];
+    if (kept.accountId == item.accountId) continue; // same server, same title twice
+    if (kept.alsoOn.any((o) => o.accountId == item.accountId)) continue;
+    // Prefer the copy that has progress, so Resume picks up where you left off.
+    final keepNew = kept.progress == null && item.progress != null;
+    final primary = keepNew ? item : kept;
+    final other = keepNew ? kept : item;
+    out[at] = primary.copyWith(
+      alsoOn: [
+        ...primary.alsoOn,
+        ...other.alsoOn,
+        other.copyWith(alsoOn: const []),
+      ],
+    );
+  }
+  return out;
+}
+
 enum RowShape { landscape, poster, square }
 
 class HomeRow {
-  const HomeRow({required this.title, required this.items, required this.shape, this.showProgress = false});
+  const HomeRow({
+    required this.title,
+    required this.items,
+    required this.shape,
+    this.showProgress = false,
+    this.subtitle,
+  });
 
   final String title;
+
+  /// Why this row is here ("Based on Sci-Fi and Thriller").
+  final String? subtitle;
   final List<MediaItem> items;
   final RowShape shape;
   final bool showProgress;

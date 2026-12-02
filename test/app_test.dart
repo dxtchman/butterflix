@@ -1,13 +1,23 @@
+import 'dart:convert';
+
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:mediafy/ui/cards.dart';
 import 'package:mediafy/app.dart';
 import 'package:mediafy/core/state.dart';
 import 'package:mediafy/theme/themes.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
-Future<void> boot(WidgetTester tester, {required String theme, required Size size}) async {
-  SharedPreferences.setMockInitialValues({'theme': theme});
+Future<void> boot(
+  WidgetTester tester, {
+  required String theme,
+  required Size size,
+  Map<String, Object> extra = const {},
+}) async {
+  SharedPreferences.setMockInitialValues({'theme': theme, 'onboarded': true, ...extra});
+  FlutterSecureStorage.setMockInitialValues({});
   final prefs = await SharedPreferences.getInstance();
   tester.view.physicalSize = size;
   tester.view.devicePixelRatio = 1;
@@ -72,6 +82,81 @@ void main() {
     await tester.drag(find.byType(CustomScrollView).last, const Offset(0, -600));
     await tester.pump(const Duration(milliseconds: 300));
     expect(find.textContaining('Pilot'), findsWidgets);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('first launch asks for a theme before any server', (tester) async {
+    SharedPreferences.setMockInitialValues({});
+    final prefs = await SharedPreferences.getInstance();
+    tester.view.physicalSize = const Size(1440, 900);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [prefsProvider.overrideWithValue(prefs)],
+        retry: (_, _) => null,
+        child: const MediafyApp(),
+      ),
+    );
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(find.text('Pick your look'), findsOneWidget);
+    expect(find.text('Jellyfin or Emby'), findsNothing);
+
+    await tester.tap(find.text('Glass'));
+    await tester.pump(const Duration(milliseconds: 500));
+    expect(prefs.getString('theme'), 'glass');
+    await tester.tap(find.text('Continue with Glass'));
+    await tester.pump(const Duration(milliseconds: 500));
+    expect(prefs.getBool('onboarded'), isTrue);
+    expect(find.text('Jellyfin or Emby'), findsOneWidget);
+
+    await tester.tap(find.text('Change look'));
+    await tester.pump(const Duration(milliseconds: 500));
+    expect(find.text('Pick your look'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('two servers: one card per title, Play from lists both', (tester) async {
+    final accounts = jsonEncode([
+      {'kind': 'demo', 'serverId': 'home', 'serverName': 'Home server', 'baseUrl': '', 'userId': 'u', 'userName': 'me'},
+      {
+        'kind': 'demo',
+        'serverId': 'cabin',
+        'serverName': 'Cabin server',
+        'baseUrl': '',
+        'userId': 'u',
+        'userName': 'me',
+      },
+    ]);
+    await boot(tester, theme: 'wave', size: const Size(1440, 900), extra: {'accounts.v1': accounts});
+    await tester.pump(const Duration(milliseconds: 500));
+
+    expect(find.byType(ServersBadge), findsWidgets, reason: 'shared titles show an "on 2 servers" badge');
+    await tester.dragUntilVisible(
+      find.text('Top picks for you'),
+      find.byType(CustomScrollView).first,
+      const Offset(0, -300),
+    );
+    expect(find.text('Top picks for you'), findsOneWidget);
+    expect(find.textContaining('Based on'), findsOneWidget);
+    await tester.drag(find.byType(CustomScrollView).first, const Offset(0, 3000));
+    await tester.pump(const Duration(milliseconds: 300));
+
+    await tester.tap(find.text('Library'));
+    await tester.pump(const Duration(milliseconds: 500));
+    expect(find.text('Movies · Home server'), findsOneWidget);
+    expect(find.text('Movies · Cabin server'), findsOneWidget);
+
+    await tester.tap(find.text('For You'));
+    await tester.pump(const Duration(milliseconds: 300));
+    await tester.tap(find.text('More info').first);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 600));
+    await tester.tap(find.text('On 2 servers'));
+    await tester.pump(const Duration(milliseconds: 500));
+    expect(find.text('Play from'), findsOneWidget);
+    expect(find.text('Home server'), findsOneWidget);
+    expect(find.text('Cabin server'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 }

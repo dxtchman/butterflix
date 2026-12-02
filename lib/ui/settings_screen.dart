@@ -7,6 +7,7 @@ import '../theme/mediafy_theme.dart';
 import '../theme/themes.dart';
 import 'common.dart';
 import 'sign_in_screen.dart';
+import 'theme_picker.dart';
 
 class SettingsScreen extends ConsumerWidget {
   const SettingsScreen({super.key});
@@ -30,7 +31,7 @@ class SettingsScreen extends ConsumerWidget {
           runSpacing: 16,
           children: [
             for (final l in allLooks)
-              _ThemeCard(
+              ThemeCard(
                 look: l,
                 selected: l.id == chosen,
                 onTap: () => ref.read(themeChoiceProvider.notifier).set(l.id),
@@ -51,10 +52,17 @@ class SettingsScreen extends ConsumerWidget {
                   _ => Icons.dns_rounded,
                 }),
                 title: Text(a.serverName),
-                subtitle: Text(
-                  a.kind == ServerKind.demo
-                      ? 'Made-up titles for trying the themes'
-                      : '${a.kind.label} · ${a.userName} · ${a.baseUrl}',
+                subtitle: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      a.kind == ServerKind.demo
+                          ? 'Made-up titles for trying the themes'
+                          : '${a.kind.label} · ${a.userName} · ${a.baseUrl}',
+                    ),
+                    const SizedBox(height: 4),
+                    _ServerStatus(accountId: a.id),
+                  ],
                 ),
                 trailing: IconButton(
                   tooltip: 'Remove',
@@ -113,120 +121,33 @@ class _Section extends StatelessWidget {
   );
 }
 
-/// A miniature of each theme, drawn in its own colours.
-class _ThemeCard extends StatelessWidget {
-  const _ThemeCard({required this.look, required this.selected, required this.onTap});
+/// Green dot and library count when the server answers, red with the
+/// reason when it doesn't.
+class _ServerStatus extends ConsumerWidget {
+  const _ServerStatus({required this.accountId});
 
-  final MediafyLook look;
-  final bool selected;
-  final VoidCallback onTap;
+  final String accountId;
 
   @override
-  Widget build(BuildContext context) {
-    final current = context.look;
-    final r = BorderRadius.circular(current.cardRadius < 8 ? 6 : 18);
-    final tileR = BorderRadius.circular(look.cardRadius / 2);
-    Widget tile(double w, double h, int i) => Container(
-      width: w,
-      height: h,
-      decoration: BoxDecoration(
-        borderRadius: tileR,
-        gradient: LinearGradient(colors: ArtPlaceholder.palettes[i % ArtPlaceholder.palettes.length]),
-      ),
+  Widget build(BuildContext context, WidgetRef ref) {
+    final status = ref.watch(serverStatusProvider(accountId));
+    final (color, text) = status.when(
+      loading: () => (Colors.grey, 'Checking…'),
+      error: (e, _) => (const Color(0xFFFF6B6B), '$e'),
+      data: (n) => (const Color(0xFF4CD964), 'Connected · $n ${n == 1 ? 'library' : 'libraries'}'),
     );
-    final accentBar = Container(
-      width: 56,
-      height: 14,
-      decoration: BoxDecoration(
-        color: look.accentGradient == null ? look.playColor : null,
-        gradient: look.accentGradient,
-        borderRadius: BorderRadius.circular(look.cardRadius < 8 ? 2 : 7),
-      ),
-    );
-    return Pressable(
-      onTap: onTap,
-      radius: current.cardRadius < 8 ? 6 : 18,
-      child: AnimatedContainer(
-        duration: const Duration(milliseconds: 200),
-        width: 250,
-        decoration: BoxDecoration(
-          borderRadius: r,
-          border: Border.all(
-            color: selected ? (current.accentGradient?.colors.first ?? current.accent) : Colors.white12,
-            width: selected ? 2.5 : 1,
-          ),
+    return Row(
+      children: [
+        Container(
+          width: 8,
+          height: 8,
+          decoration: BoxDecoration(color: color, shape: BoxShape.circle),
         ),
-        child: ClipRRect(
-          borderRadius: r,
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Container(
-                height: 140,
-                padding: const EdgeInsets.all(12),
-                decoration: BoxDecoration(color: look.background, gradient: look.backgroundGradient),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Expanded(
-                      child: Container(
-                        decoration: BoxDecoration(
-                          borderRadius: look.hero == HeroStyle.fullBleed
-                              ? null
-                              : BorderRadius.circular(look.cardRadius),
-                          gradient: LinearGradient(colors: ArtPlaceholder.palettes[look.id.length % 10]),
-                        ),
-                        alignment: Alignment.bottomLeft,
-                        padding: const EdgeInsets.all(8),
-                        child: accentBar,
-                      ),
-                    ),
-                    const SizedBox(height: 8),
-                    Row(
-                      children: [
-                        for (var i = 0; i < 4; i++) ...[
-                          look.landscapeRows ? tile(48, 27, i + 2) : tile(30, 40, i + 2),
-                          const SizedBox(width: 6),
-                        ],
-                      ],
-                    ),
-                  ],
-                ),
-              ),
-              Container(
-                color: current.surface,
-                padding: const EdgeInsets.fromLTRB(14, 10, 14, 12),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Row(
-                      children: [
-                        Text(look.name, style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 16)),
-                        const Spacer(),
-                        if (selected)
-                          Icon(
-                            Icons.check_circle_rounded,
-                            size: 20,
-                            color: current.accentGradient?.colors.first ?? current.accent,
-                          ),
-                      ],
-                    ),
-                    SizedBox(
-                      height: 34,
-                      child: Text(
-                        look.tagline,
-                        maxLines: 2,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(color: current.textDim, fontSize: 12.5),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ],
-          ),
+        const SizedBox(width: 6),
+        Flexible(
+          child: Text(text, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 12.5)),
         ),
-      ),
+      ],
     );
   }
 }

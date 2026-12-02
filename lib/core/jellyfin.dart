@@ -22,7 +22,8 @@ class EmbyFamilyServer implements MediaServer {
   bool get _jf => account.kind == ServerKind.jellyfin;
   String get _uid => account.userId;
 
-  static const _fields = 'Overview,Genres,DateCreated,ParentId';
+  static const _fields = 'Overview,Genres,DateCreated,ParentId,ProviderIds';
+  static const _detailFields = '$_fields,People,MediaStreams,Taglines,Studios';
   static const _imageTypes = 'Primary,Backdrop,Thumb,Logo';
 
   Map<String, String> get _headers => authHeaders(account.kind, client, account.token);
@@ -127,6 +128,7 @@ class EmbyFamilyServer implements MediaServer {
     int start = 0,
     int limit = 60,
     LibrarySort sort = LibrarySort.title,
+    bool unwatchedOnly = false,
   }) async {
     final types = switch (library.kind) {
       LibraryKind.movies => 'Movie',
@@ -145,6 +147,7 @@ class EmbyFamilyServer implements MediaServer {
       'ParentId': library.id,
       'IncludeItemTypes': types,
       'Recursive': types != null,
+      if (unwatchedOnly) 'Filters': 'IsUnplayed',
       'SortBy': sortBy,
       'SortOrder': order,
       'StartIndex': start,
@@ -158,8 +161,53 @@ class EmbyFamilyServer implements MediaServer {
   }
 
   @override
-  Future<MediaItem> item(String id) async =>
-      parseItem(expectMap(await _get(_jf ? '/Items/$id' : '/Users/$_uid/Items/$id', _user), 'the item request'));
+  Future<MediaItem> item(String id) async => parseItem(
+    expectMap(
+      await _get(_jf ? '/Items/$id' : '/Users/$_uid/Items/$id', {..._user, 'Fields': _detailFields}),
+      'the item request',
+    ),
+  );
+
+  @override
+  Future<List<MediaItem>> history({int limit = 40}) async => _items(
+    await _get(_itemsPath, {
+      ..._user,
+      'Filters': 'IsPlayed',
+      'IncludeItemTypes': 'Movie,Episode',
+      'Recursive': true,
+      'SortBy': 'DatePlayed',
+      'SortOrder': 'Descending',
+      'Limit': limit,
+      'Fields': _fields,
+      'EnableImageTypes': _imageTypes,
+    }),
+  );
+
+  @override
+  Future<List<MediaItem>> unwatched({int limit = 200}) async => _items(
+    await _get(_itemsPath, {
+      ..._user,
+      'Filters': 'IsUnplayed',
+      'IncludeItemTypes': 'Movie,Series',
+      'Recursive': true,
+      'SortBy': 'CommunityRating,SortName',
+      'SortOrder': 'Descending',
+      'Limit': limit,
+      'Fields': _fields,
+      'EnableImageTypes': _imageTypes,
+      'ImageTypeLimit': 1,
+    }),
+  );
+
+  @override
+  Future<List<MediaItem>> similar(MediaItem item, {int limit = 20}) async => _items(
+    await _get('/Items/${item.id}/Similar', {
+      'userId': _uid,
+      'Limit': limit,
+      'Fields': _fields,
+      'EnableImageTypes': _imageTypes,
+    }),
+  );
 
   @override
   Future<List<MediaItem>> children(MediaItem parent) async {
@@ -247,6 +295,44 @@ class EmbyFamilyServer implements MediaServer {
     return _u(path, {'tag': tag, 'maxWidth': maxWidth, 'quality': 90}).toString();
   }
 
+  static StreamInfo? _streamInfo(List streams) {
+    final video = streams.whereType<Map>().where((s) => s['Type'] == 'Video').firstOrNull;
+    final audio = streams.whereType<Map>().where((s) => s['Type'] == 'Audio').firstOrNull;
+    if (video == null && audio == null) return null;
+    final range = '${video?['VideoRangeType'] ?? video?['VideoRange'] ?? ''}'.toUpperCase();
+    final hdr = range.contains('DOVI')
+        ? 'Dolby Vision'
+        : range.contains('HDR10PLUS') || range.contains('HDR10+')
+        ? 'HDR10+'
+        : range.contains('HLG')
+        ? 'HLG'
+        : range.contains('HDR')
+        ? 'HDR10'
+        : null;
+    final profile = '${audio?['Profile'] ?? ''} ${audio?['DisplayTitle'] ?? ''}'.toLowerCase();
+    final codec = '${audio?['Codec'] ?? ''}'.toLowerCase();
+    final audioLabel = profile.contains('atmos')
+        ? 'Atmos'
+        : profile.contains('dts:x') || profile.contains('dts-x')
+        ? 'DTS:X'
+        : switch (codec) {
+            'truehd' => 'TrueHD',
+            'dts' => profile.contains('ma') ? 'DTS-HD MA' : 'DTS',
+            'eac3' => 'Dolby Digital+',
+            'ac3' => 'Dolby Digital',
+            'flac' => 'FLAC',
+            '' => null,
+            _ => codec.toUpperCase(),
+          };
+    return StreamInfo(
+      resolution: StreamInfo.resolutionFor(video?['Width'] as int?, video?['Height'] as int?),
+      hdr: hdr,
+      videoCodec: video == null ? null : '${video['Codec'] ?? ''}'.toUpperCase(),
+      audio: audioLabel,
+      channels: StreamInfo.channelsFor(audio?['Channels'] as int?),
+    );
+  }
+
   @visibleForTesting
   MediaItem parseItem(Map j) {
     final id = jStr(j, 'Id')!;
@@ -308,6 +394,27 @@ class EmbyFamilyServer implements MediaServer {
       lastPlayed: jDate(ud, 'LastPlayedDate'),
       seriesId: jStr(j, 'SeriesId'),
       seriesTitle: jStr(j, 'SeriesName'),
+      serverName: account.serverName,
+      providerIds: {
+        for (final e in jMap(j, 'ProviderIds').entries)
+          if (e.value != null && '${e.value}'.isNotEmpty) '${e.key}'.toLowerCase(): '${e.value}',
+      },
+      people: [
+        for (final p in jList(j, 'People').whereType<Map>())
+          Person(
+            name: jStr(p, 'Name') ?? '',
+            role: jStr(p, 'Role'),
+            kind: switch (jStr(p, 'Type')) {
+              'Actor' || 'GuestStar' => PersonKind.actor,
+              'Director' => PersonKind.director,
+              'Writer' => PersonKind.writer,
+              _ => PersonKind.other,
+            },
+            imageUrl: _image(jStr(p, 'Id'), 'Primary', jStr(p, 'PrimaryImageTag'), 240),
+          ),
+      ],
+      stream: _streamInfo(jList(j, 'MediaStreams')),
+      tagline: jList(j, 'Taglines').isEmpty ? null : '${jList(j, 'Taglines').first}',
       seasonId: jStr(j, 'SeasonId'),
       seasonNumber: type == MediaType.season ? jInt(j, 'IndexNumber') : jInt(j, 'ParentIndexNumber'),
       episodeNumber: type == MediaType.episode ? jInt(j, 'IndexNumber') : null,

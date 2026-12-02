@@ -4,7 +4,7 @@ import 'models.dart';
 /// A small offline library with made-up titles, so the themes can be tried
 /// before any server is added. Artwork is drawn by the app (no images).
 class DemoServer implements MediaServer {
-  DemoServer() : account = demoAccount;
+  DemoServer([ServerAccount? account]) : account = account ?? demoAccount;
 
   static const demoAccount = ServerAccount(
     kind: ServerKind.demo,
@@ -119,6 +119,66 @@ class DemoServer implements MediaServer {
       'Documentary',
       'A year above the Arctic Circle, following the people who chase the aurora for a living.',
     ),
+    (
+      'm11',
+      'Orbit of Small Things',
+      2025,
+      102,
+      7.7,
+      'PG',
+      'Sci-Fi, Family',
+      'A schoolteacher on a mining station builds a telescope out of salvage and spots something heading their way.',
+    ),
+    (
+      'm12',
+      'The Quiet Floor',
+      2023,
+      95,
+      7.1,
+      'PG-13',
+      'Thriller, Mystery',
+      'Night staff at a city archive notice that one floor is never on the building plans.',
+    ),
+    (
+      'm13',
+      'Saltwater Choir',
+      2022,
+      113,
+      7.9,
+      'PG',
+      'Drama, Music',
+      'A fishing village choir enters a national competition to save their harbour.',
+    ),
+    (
+      'm14',
+      'Second Sunrise',
+      2024,
+      121,
+      8.0,
+      'PG-13',
+      'Sci-Fi, Drama',
+      'After a failed launch, an astronaut wakes up a year later and nobody will tell her what happened.',
+    ),
+    (
+      'm15',
+      'Dinner for Nine',
+      2025,
+      97,
+      6.9,
+      'PG-13',
+      'Comedy',
+      "A chef agrees to cater her ex-husband's engagement party, with predictable results.",
+    ),
+    (
+      'm16',
+      'Iron Valley',
+      2021,
+      118,
+      7.3,
+      'R',
+      'Western, Drama',
+      'A retired marshal is pulled back into the valley he swore he would never see again.',
+    ),
   ];
 
   static const _shows = [
@@ -168,8 +228,18 @@ class DemoServer implements MediaServer {
         genres: m.$7.split(', '),
         overview: m.$8,
         resumePosition: i == 1 ? const Duration(minutes: 41) : (i == 4 ? const Duration(minutes: 88) : Duration.zero),
-        played: i == 6,
+        // A watch history that leans Sci-Fi and Drama, so For You has a taste to learn.
+        played: const {6, 7, 13}.contains(i),
+        lastPlayed: switch (i) {
+          7 => DateTime(2026, 11, 30),
+          13 => DateTime(2026, 11, 27),
+          6 => DateTime(2026, 11, 20),
+          1 || 4 => DateTime(2026, 11, 29),
+          _ => null,
+        },
         added: DateTime(2026, 11, 28).subtract(Duration(days: i * 3)),
+        serverName: account.serverName,
+        providerIds: {'demo': m.$1},
       ),
   ];
 
@@ -186,6 +256,8 @@ class DemoServer implements MediaServer {
         overview: s.$6,
         communityRating: 8.0,
         unplayedCount: s.$7 * s.$8 - 3,
+        serverName: account.serverName,
+        providerIds: {'demo': s.$1},
       ),
   ];
 
@@ -236,6 +308,8 @@ class DemoServer implements MediaServer {
           overview: 'Episode $e of season $n of ${show.title}.',
           played: n == 1 && e <= 2,
           resumePosition: n == 1 && e == 3 ? const Duration(minutes: 17) : Duration.zero,
+          lastPlayed: n == 1 && e <= 2 ? DateTime(2026, 11, 26, 20 + e) : null,
+          serverName: account.serverName,
         ),
     ];
   }
@@ -281,8 +355,10 @@ class DemoServer implements MediaServer {
     int start = 0,
     int limit = 60,
     LibrarySort sort = LibrarySort.title,
+    bool unwatchedOnly = false,
   }) async {
     final all = [...(library.id == 'movies' ? _allMovies : _allShows)];
+    if (unwatchedOnly) all.removeWhere((m) => m.played);
     switch (sort) {
       case LibrarySort.title:
         all.sort((a, b) => a.title.compareTo(b.title));
@@ -296,10 +372,90 @@ class DemoServer implements MediaServer {
     return Paged(all.skip(start).take(limit).toList(), all.length);
   }
 
+  static const _cast = [
+    'Maya Okafor',
+    'Daniel Reyes',
+    'Sofia Lindqvist',
+    'Tom Haverford',
+    'Priya Nair',
+    'Jonas Weber',
+    'Amara Cole',
+    'Luis Moreno',
+    'Hana Sato',
+    'Ezra Blake',
+  ];
+  static const _roles = ['Lead', 'Friend', 'Rival', 'Mentor', 'Detective', 'Captain', 'Neighbour', 'Doctor'];
+
+  /// Full record: cast, crew and file details, made up but stable.
+  MediaItem _detailed(MediaItem m) {
+    final seed = m.id.codeUnits.fold<int>(0, (a, c) => a + c);
+    return MediaItem(
+      accountId: m.accountId,
+      id: m.id,
+      type: m.type,
+      title: m.title,
+      overview: m.overview,
+      year: m.year,
+      runtime: m.runtime,
+      communityRating: m.communityRating,
+      officialRating: m.officialRating,
+      resumePosition: m.resumePosition,
+      played: m.played,
+      genres: m.genres,
+      unplayedCount: m.unplayedCount,
+      lastPlayed: m.lastPlayed,
+      added: m.added,
+      serverName: m.serverName,
+      providerIds: m.providerIds,
+      seriesId: m.seriesId,
+      seriesTitle: m.seriesTitle,
+      seasonId: m.seasonId,
+      seasonNumber: m.seasonNumber,
+      episodeNumber: m.episodeNumber,
+      people: [
+        for (var k = 0; k < 6; k++)
+          Person(name: _cast[(seed + k * 3) % _cast.length], role: _roles[(seed + k) % _roles.length]),
+        Person(name: _cast[(seed + 7) % _cast.length], role: 'Director', kind: PersonKind.director),
+      ],
+      stream: StreamInfo(
+        resolution: seed % 3 == 0 ? '1080p' : '4K',
+        hdr: seed % 3 == 0 ? null : (seed % 2 == 0 ? 'Dolby Vision' : 'HDR10'),
+        videoCodec: 'HEVC',
+        audio: seed % 2 == 0 ? 'Atmos' : 'Dolby Digital+',
+        channels: seed % 2 == 0 ? '7.1' : '5.1',
+      ),
+    );
+  }
+
+  @override
+  Future<List<MediaItem>> history({int limit = 40}) async {
+    final watched = [
+      ..._allMovies.where((m) => m.played),
+      for (final show in _allShows)
+        for (final season in _seasons(show)) ..._episodes(season).where((e) => e.played),
+    ]..sort((a, b) => (b.lastPlayed ?? DateTime(0)).compareTo(a.lastPlayed ?? DateTime(0)));
+    return watched.take(limit).toList();
+  }
+
+  @override
+  Future<List<MediaItem>> unwatched({int limit = 200}) async {
+    final pool = [..._allMovies.where((m) => !m.played), ..._allShows]
+      ..sort((a, b) => (b.communityRating ?? 0).compareTo(a.communityRating ?? 0));
+    return pool.take(limit).toList();
+  }
+
+  @override
+  Future<List<MediaItem>> similar(MediaItem item, {int limit = 20}) async {
+    int shared(MediaItem m) => m.genres.where(item.genres.contains).length;
+    final candidates = [..._allMovies, ..._allShows].where((m) => m.id != item.id && shared(m) > 0).toList()
+      ..sort((a, b) => shared(b).compareTo(shared(a)));
+    return candidates.take(limit).toList();
+  }
+
   @override
   Future<MediaItem> item(String id) async {
     for (final m in [..._allMovies, ..._allShows]) {
-      if (m.id == id) return m;
+      if (m.id == id) return _detailed(m);
     }
     for (final show in _allShows) {
       for (final season in _seasons(show)) {

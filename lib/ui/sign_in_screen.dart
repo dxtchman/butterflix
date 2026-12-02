@@ -118,6 +118,13 @@ class _Choose extends StatelessWidget {
         if (welcome) ...[
           const SizedBox(height: 28),
           TextButton(onPressed: onDemo, child: const Text('Just looking? Try the demo library')),
+          Consumer(
+            builder: (context, ref, _) => TextButton.icon(
+              onPressed: () => ref.read(onboardedProvider.notifier).set(false),
+              icon: const Icon(Icons.palette_outlined, size: 18),
+              label: const Text('Change look'),
+            ),
+          ),
         ],
       ],
     );

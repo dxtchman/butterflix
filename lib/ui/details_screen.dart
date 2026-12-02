@@ -39,7 +39,9 @@ class DetailsScreen extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final full = ref.watch(itemProvider((accountId: item.accountId, id: item.id)));
-    final current = full.value ?? item;
+    // The full record (cast, file info) keeps the other-server copies the
+    // tapped card carried.
+    final current = full.value?.copyWith(alsoOn: item.alsoOn) ?? item;
     final look = context.look;
     final size = MediaQuery.sizeOf(context);
     final wide = context.isWide;
@@ -107,6 +109,14 @@ class DetailsScreen extends ConsumerWidget {
                   _EpisodesSliver(season: current, side: side)
                 else if (!current.isPlayable)
                   _ChildrenSliver(parent: current, side: side),
+                if (current.people.any((p) => p.kind == PersonKind.actor))
+                  SliverToBoxAdapter(
+                    child: _CastRow(people: current.people, side: side),
+                  ),
+                if (current.type == MediaType.movie || current.type == MediaType.series)
+                  SliverToBoxAdapter(
+                    child: _MoreLikeThis(item: current, side: side),
+                  ),
                 SliverToBoxAdapter(child: SizedBox(height: 48 + MediaQuery.paddingOf(context).bottom)),
               ],
             ),
@@ -174,8 +184,19 @@ class _Summary extends ConsumerWidget {
           const SizedBox(height: 6),
           Text(item.genres.take(4).join(' / '), style: TextStyle(color: look.textDim)),
         ],
+        if (item.stream != null && item.stream!.badges.isNotEmpty) ...[
+          const SizedBox(height: 12),
+          Wrap(spacing: 6, runSpacing: 6, children: [for (final b in item.stream!.badges) _TechBadge(b)]),
+        ],
         const SizedBox(height: 20),
         _Actions(item: item),
+        if (item.tagline != null && item.tagline!.isNotEmpty) ...[
+          const SizedBox(height: 20),
+          Text(
+            item.tagline!,
+            style: TextStyle(fontStyle: FontStyle.italic, color: look.text.withValues(alpha: 0.8), fontSize: 15),
+          ),
+        ],
         if (item.overview != null && item.overview!.isNotEmpty) ...[
           const SizedBox(height: 20),
           ConstrainedBox(
@@ -185,6 +206,10 @@ class _Summary extends ConsumerWidget {
               style: TextStyle(fontSize: 15.5, height: 1.45, color: look.text.withValues(alpha: 0.9)),
             ),
           ),
+        ],
+        if (item.people.any((p) => p.kind != PersonKind.actor)) ...[
+          const SizedBox(height: 14),
+          _CrewLine(people: item.people),
         ],
       ],
     );
@@ -251,6 +276,12 @@ class _Actions extends ConsumerWidget {
           SoftButton(label: 'From the start', icon: Icons.replay_rounded, onPressed: () => playItem(context, item)),
         ] else if (item.isPlayable)
           PlayButton(label: 'Play', onPressed: () => playItem(context, item)),
+        if (item.isPlayable && item.alsoOn.isNotEmpty)
+          SoftButton(
+            label: 'On ${item.alsoOn.length + 1} servers',
+            icon: Icons.dns_rounded,
+            onPressed: () => _chooseServer(context, item),
+          ),
         if (item.type != MediaType.folder && item.type != MediaType.collection && item.type != MediaType.playlist)
           SoftButton(
             label: item.played ? 'Watched' : 'Mark watched',
@@ -501,6 +532,200 @@ class _ChildrenSliver extends ConsumerWidget {
           ),
         );
       },
+    );
+  }
+}
+
+/// "Play from": the same title on each signed-in server, with its own
+/// resume point (servers don't share watch progress).
+Future<void> _chooseServer(BuildContext context, MediaItem item) {
+  final look = context.look;
+  final copies = [item, ...item.alsoOn];
+  return showModalBottomSheet<void>(
+    context: context,
+    showDragHandle: true,
+    builder: (sheet) => SafeArea(
+      child: ListView(
+        shrinkWrap: true,
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(20, 0, 20, 8),
+            child: Text('Play from', style: Theme.of(sheet).textTheme.titleLarge),
+          ),
+          for (final c in copies)
+            ListTile(
+              leading: const Icon(Icons.dns_rounded),
+              title: Text(c.serverName.isEmpty ? 'Server' : c.serverName),
+              subtitle: Text(
+                c.progress != null
+                    ? 'Resume at ${formatClock(c.resumePosition)}'
+                    : (c.played ? 'Watched here' : 'Not started here'),
+                style: TextStyle(color: look.textDim),
+              ),
+              trailing: const Icon(Icons.play_arrow_rounded),
+              onTap: () {
+                Navigator.of(sheet).pop();
+                playItem(context, c, start: c.progress != null ? c.resumePosition : Duration.zero);
+              },
+            ),
+        ],
+      ),
+    ),
+  );
+}
+
+class _TechBadge extends StatelessWidget {
+  const _TechBadge(this.label);
+
+  final String label;
+
+  @override
+  Widget build(BuildContext context) {
+    final look = context.look;
+    final premium = const {'4K', 'Dolby Vision', 'HDR10+', 'HDR10', 'Atmos', 'DTS:X'}.contains(label);
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(look.cardRadius < 8 ? 3 : 6),
+        border: Border.all(color: premium ? look.text.withValues(alpha: 0.8) : look.textDim.withValues(alpha: 0.5)),
+        color: premium ? Colors.white.withValues(alpha: 0.08) : null,
+      ),
+      child: Text(
+        label,
+        style: TextStyle(
+          fontSize: 12,
+          fontWeight: FontWeight.w700,
+          letterSpacing: 0.3,
+          color: premium ? look.text : look.textDim,
+        ),
+      ),
+    );
+  }
+}
+
+class _CrewLine extends StatelessWidget {
+  const _CrewLine({required this.people});
+
+  final List<Person> people;
+
+  @override
+  Widget build(BuildContext context) {
+    final look = context.look;
+    String names(PersonKind k) => people.where((p) => p.kind == k).map((p) => p.name).toSet().take(3).join(', ');
+    final directors = names(PersonKind.director), writers = names(PersonKind.writer);
+    return Text.rich(
+      TextSpan(
+        style: TextStyle(color: look.textDim, height: 1.5),
+        children: [
+          if (directors.isNotEmpty) ...[
+            const TextSpan(text: 'Directed by '),
+            TextSpan(
+              text: directors,
+              style: TextStyle(color: look.text),
+            ),
+          ],
+          if (directors.isNotEmpty && writers.isNotEmpty) const TextSpan(text: '   ·   '),
+          if (writers.isNotEmpty) ...[
+            const TextSpan(text: 'Written by '),
+            TextSpan(
+              text: writers,
+              style: TextStyle(color: look.text),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+}
+
+class _CastRow extends StatelessWidget {
+  const _CastRow({required this.people, required this.side});
+
+  final List<Person> people;
+  final double side;
+
+  @override
+  Widget build(BuildContext context) {
+    final look = context.look;
+    final cast = people.where((p) => p.kind == PersonKind.actor).take(20).toList();
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Padding(
+          padding: EdgeInsets.fromLTRB(side, 28, side, 12),
+          child: Text('Cast', style: Theme.of(context).textTheme.titleLarge),
+        ),
+        SizedBox(
+          height: 150,
+          child: ListView.separated(
+            scrollDirection: Axis.horizontal,
+            padding: EdgeInsets.symmetric(horizontal: side),
+            itemCount: cast.length,
+            separatorBuilder: (_, _) => const SizedBox(width: 16),
+            itemBuilder: (context, i) {
+              final p = cast[i];
+              final initials = p.name.split(' ').where((w) => w.isNotEmpty).take(2).map((w) => w[0]).join();
+              return SizedBox(
+                width: 92,
+                child: Column(
+                  children: [
+                    ClipOval(
+                      child: SizedBox(
+                        width: 84,
+                        height: 84,
+                        child: p.imageUrl == null
+                            ? Container(
+                                color: look.surfaceHigh,
+                                alignment: Alignment.center,
+                                child: Text(
+                                  initials,
+                                  style: TextStyle(color: look.textDim, fontSize: 24, fontWeight: FontWeight.w700),
+                                ),
+                              )
+                            : Artwork(url: p.imageUrl, label: p.name, showLabel: false, alignment: Alignment.topCenter),
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                    Text(
+                      p.name,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      textAlign: TextAlign.center,
+                      style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 13),
+                    ),
+                    if (p.role != null && p.role!.isNotEmpty)
+                      Text(
+                        p.role!,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        textAlign: TextAlign.center,
+                        style: TextStyle(color: look.textDim, fontSize: 12),
+                      ),
+                  ],
+                ),
+              );
+            },
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+class _MoreLikeThis extends ConsumerWidget {
+  const _MoreLikeThis({required this.item, required this.side});
+
+  final MediaItem item;
+  final double side;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final similar = ref.watch(similarProvider(item));
+    final items = similar.value ?? const <MediaItem>[];
+    if (items.isEmpty) return const SizedBox.shrink();
+    return MediaRow(
+      row: HomeRow(title: 'More like this', items: items, shape: RowShape.poster),
+      sidePadding: side,
     );
   }
 }
