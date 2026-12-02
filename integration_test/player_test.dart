@@ -1,0 +1,103 @@
+import 'dart:io';
+
+import 'package:flutter/gestures.dart';
+
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:integration_test/integration_test.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:media_kit/media_kit.dart';
+import 'package:mediafy/core/demo.dart';
+import 'package:mediafy/core/models.dart';
+import 'package:mediafy/core/state.dart';
+import 'package:mediafy/theme/themes.dart';
+import 'package:mediafy/ui/player_screen.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+/// Serves one local file and records what the player reports back.
+class FileServer extends DemoServer {
+  FileServer(this.path);
+
+  final String path;
+  final reports = <(PlaybackEvent, Duration)>[];
+
+  @override
+  Future<PlaybackSession> startPlayback(MediaItem item, {Duration start = Duration.zero}) async =>
+      PlaybackSession(item: item, url: Uri.file(path).toString(), headers: const {}, start: start, sessionId: 's');
+
+  @override
+  Future<void> report(PlaybackSession session, PlaybackEvent event, Duration position) async =>
+      reports.add((event, position));
+}
+
+/// Runs on a real device/desktop: `flutter test integration_test -d linux`
+/// with MEDIAFY_TEST_CLIP pointing at a video file.
+void main() {
+  IntegrationTestWidgetsFlutterBinding.ensureInitialized();
+
+  testWidgets('libmpv plays a local MKV, resumes from a position and reports progress', (tester) async {
+    final clip = Platform.environment['MEDIAFY_TEST_CLIP'] ?? const String.fromEnvironment('MEDIAFY_TEST_CLIP');
+    expect(clip, isNotEmpty, reason: 'set MEDIAFY_TEST_CLIP');
+    MediaKit.ensureInitialized();
+    SharedPreferences.setMockInitialValues({});
+    final prefs = await SharedPreferences.getInstance();
+    final server = FileServer(clip);
+    const item = MediaItem(
+      accountId: 'demo:demo:demo',
+      id: 'clip',
+      type: MediaType.movie,
+      title: 'Test clip',
+      runtime: Duration(seconds: 20),
+    );
+
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          prefsProvider.overrideWithValue(prefs),
+          serversProvider.overrideWithValue({DemoServer.demoAccount.id: server}),
+        ],
+        child: MaterialApp(
+          theme: buildTheme(wave),
+          home: Builder(
+            builder: (context) => Center(
+              child: FilledButton(
+                onPressed: () => playItem(context, item, start: const Duration(seconds: 5)),
+                child: const Text('Play'),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.tap(find.text('Play'));
+    for (var i = 0; i < 40; i++) {
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+    // Let real time pass for decoding (pump alone doesn't advance mpv).
+    await tester.runAsync(() => Future<void>.delayed(const Duration(seconds: 4)));
+    await tester.pump();
+
+    // media_kit shows its controls when the mouse moves over the video.
+    final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+    await mouse.addPointer(location: const Offset(10, 10));
+    await mouse.moveTo(tester.getCenter(find.byType(Scaffold).last));
+    for (var i = 0; i < 10; i++) {
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+    expect(find.text('Test clip'), findsWidgets, reason: 'player top bar shows the title');
+    expect(find.text("Can't play this"), findsNothing);
+    expect(tester.takeException(), isNull);
+
+    await tester.tap(find.byTooltip('Back').first);
+    for (var i = 0; i < 10; i++) {
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+    final stopped = server.reports.where((r) => r.$1 == PlaybackEvent.stopped).toList();
+    // ignore: avoid_print
+    print('reports: ${server.reports.map((r) => '${r.$1.name}@${r.$2.inMilliseconds}ms').join(', ')}');
+    expect(server.reports.first.$1, PlaybackEvent.started);
+    expect(stopped, hasLength(1));
+    // Started at 5 s and played for a few seconds.
+    expect(stopped.single.$2, greaterThan(const Duration(seconds: 6)));
+  });
+}

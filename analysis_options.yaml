@@ -9,12 +9,6 @@ analyzer:
     - windows/**
     - macos/**
     - linux/**
-  errors:
-    # Flutter 3.47+ deprecates package:flutter/material.dart in favour of
-    # package:material_ui. media_kit_video still builds on the framework copy,
-    # and mixing the two gives two incompatible Material libraries, so Mediafy
-    # stays on the framework copy until media_kit moves over.
-    deprecated_member_use: ignore
 
 linter:
   rules:

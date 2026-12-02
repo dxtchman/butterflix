@@ -58,8 +58,27 @@ flutter run -d linux          # or: windows, macos, chrome, <android device>, <i
 | Windows | Windows | libmpv is bundled automatically |
 | macOS, iOS | a Mac with Xcode | libmpv is bundled automatically; iPhone installs need an Apple Developer account |
 
-`.github/workflows/build.yml` builds every platform on GitHub's runners (macOS runners for Apple targets), so
-Windows/macOS/iOS builds don't need local machines.
+**Fedora codecs:** Fedora's `ffmpeg-free` has no H.264/HEVC/E-AC3/VC-1 decoders, and libmpv uses whatever ffmpeg
+the system has. With RPM Fusion enabled:
+
+```bash
+sudo dnf swap ffmpeg-free ffmpeg --allowerasing
+sudo dnf install ffmpeg-devel mpv-devel
+```
+
+**Playback test** (opens a real window, plays a file through libmpv, checks resume and progress reports):
+
+```bash
+MEDIAFY_TEST_CLIP=/path/to/video.mkv flutter test integration_test/player_test.dart -d linux
+```
+
+**CI** (`.github/workflows/build.yml`): every push runs the tests and builds Linux and Android. Windows, macOS and
+iOS build on demand (Actions → build → Run workflow) and for `v*` tags, since a private repo pays 2× for Windows
+and 10× for macOS runner minutes. Builds are downloadable from each run's Artifacts.
+
+**Material library:** the app uses `package:material_ui`. media_kit_video's controls still use the framework's
+deprecated `package:flutter/material.dart`, so `player_screen.dart` alone imports it (as `fm`) and gives the
+controls that library's `Theme` and `Material`. Drop that once media_kit moves to material_ui.
 
 ## Known gaps (next milestones)
 

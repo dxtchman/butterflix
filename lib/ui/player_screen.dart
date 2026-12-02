@@ -1,7 +1,14 @@
 import 'dart:async';
 
-import 'package:flutter/material.dart';
+// media_kit_video's controls are still built on the framework's deprecated
+// Material library, which is a separate copy from package:material_ui. The
+// player gives them that library's Theme and Material (as `fm`), and the
+// buttons Mediafy adds to the controls are fm widgets too, so they work in
+// media_kit's fullscreen route as well. Everything else uses material_ui.
+// ignore: deprecated_member_use
+import 'package:flutter/material.dart' as fm;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:media_kit/media_kit.dart';
 import 'package:media_kit_video/media_kit_video.dart';
 
@@ -101,7 +108,11 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
     final server = _server, session = _session;
     if (server == null || session == null) return;
     // Fire and forget: a slow server should never stall the player.
-    server.report(session, event, _player.state.position).catchError((Object e) {
+    // Until the resume seek lands, mpv reports 0:00; don't let that wipe the
+    // server's resume point.
+    final now = _player.state.position;
+    final position = now == Duration.zero ? widget.start : now;
+    server.report(session, event, position).catchError((Object e) {
       debugPrint('Progress report failed: $e');
     });
   }
@@ -210,17 +221,17 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
         ],
       ),
     );
-    final back = IconButton(
+    final back = fm.IconButton(
       tooltip: 'Back',
       icon: const Icon(Icons.arrow_back_rounded, color: Colors.white),
       onPressed: () => Navigator.of(context).maybePop(),
     );
-    final audio = IconButton(
+    final audio = fm.IconButton(
       tooltip: 'Audio',
       icon: const Icon(Icons.audiotrack_rounded, color: Colors.white),
       onPressed: () => _pickTrack(subtitles: false),
     );
-    final subs = IconButton(
+    final subs = fm.IconButton(
       tooltip: 'Subtitles',
       icon: const Icon(Icons.closed_caption_rounded, color: Colors.white),
       onPressed: () => _pickTrack(subtitles: true),
@@ -266,10 +277,16 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
             child: MaterialDesktopVideoControlsTheme(
               normal: desktop,
               fullscreen: desktop,
-              child: Video(
-                controller: _video,
-                fill: item.isAudio ? Colors.transparent : Colors.black,
-                controls: AdaptiveVideoControls,
+              child: fm.Theme(
+                data: fm.ThemeData(brightness: Brightness.dark, colorSchemeSeed: accent),
+                child: fm.Material(
+                  type: fm.MaterialType.transparency,
+                  child: Video(
+                    controller: _video,
+                    fill: item.isAudio ? Colors.transparent : Colors.black,
+                    controls: AdaptiveVideoControls,
+                  ),
+                ),
               ),
             ),
           ),
