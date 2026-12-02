@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/gestures.dart';
@@ -8,6 +9,7 @@ import 'package:integration_test/integration_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:media_kit/media_kit.dart';
 import 'package:mediafy/core/demo.dart';
+import 'package:mediafy/core/downloads.dart';
 import 'package:mediafy/core/models.dart';
 import 'package:mediafy/core/state.dart';
 import 'package:mediafy/theme/themes.dart';
@@ -210,6 +212,64 @@ void main() {
     expect(server.started, ['ep1', 'ep2'], reason: 'Play now opened episode 2');
     final stops = server.reports.where((r) => r.$1 == PlaybackEvent.stopped).toList();
     expect(stops, isNotEmpty, reason: 'episode 1 reported as stopped when Up Next took over');
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('a downloaded title plays from disk with its saved skip markers', (tester) async {
+    final clip = Platform.environment['MEDIAFY_TEST_CLIP'] ?? const String.fromEnvironment('MEDIAFY_TEST_CLIP');
+    MediaKit.ensureInitialized();
+    final dir = await Directory.systemTemp.createTemp('mediafy-offline');
+    addTearDown(() => dir.delete(recursive: true));
+    const ep = MediaItem(
+      accountId: 'demo:demo:demo',
+      id: 'offline1',
+      type: MediaType.episode,
+      title: 'Offline Pilot',
+      seriesTitle: 'Plane Show',
+      seasonNumber: 1,
+      episodeNumber: 1,
+      runtime: Duration(seconds: 20),
+    );
+    final record = DownloadRecord(
+      item: ep,
+      state: DownloadState.done,
+      path: clip,
+      bytes: File(clip).lengthSync(),
+      segments: const [MediaSegment(SegmentKind.intro, Duration(seconds: 1), Duration(seconds: 9))],
+    );
+    await File('${dir.path}/downloads.json').writeAsString(jsonEncode([record.toJson()]));
+    Downloads.overrideDirectory = dir;
+    SharedPreferences.setMockInitialValues({});
+    final prefs = await SharedPreferences.getInstance();
+    final server = FileServer(clip);
+    final container = ProviderContainer(
+      overrides: [
+        prefsProvider.overrideWithValue(prefs),
+        serversProvider.overrideWithValue({DemoServer.demoAccount.id: server}),
+      ],
+    );
+    addTearDown(container.dispose);
+    container.read(downloadsProvider);
+    await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 300)));
+    expect(container.read(downloadsProvider.notifier).localFile(ep), clip);
+
+    await tester.pumpWidget(
+      UncontrolledProviderScope(
+        container: container,
+        child: MaterialApp(
+          theme: buildTheme(glass),
+          home: Builder(
+            builder: (context) => Center(
+              child: FilledButton(onPressed: () => playItem(context, ep), child: const Text('Play')),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.tap(find.text('Play'));
+    await settle(tester, seconds: 3);
+    expect(server.started, isEmpty, reason: 'no stream requested: it played the local file');
+    expect(find.text('Skip intro'), findsOneWidget, reason: 'skip markers came from the download');
     expect(tester.takeException(), isNull);
   });
 }

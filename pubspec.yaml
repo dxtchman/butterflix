@@ -45,6 +45,7 @@ dependencies:
   material_ui: ^1.12.0
   connectivity_plus: ^7.3.2
   web_socket_channel: ^3.0.3
+  path_provider: ^2.1.6
 
 dev_dependencies:
   mediafy_hub:

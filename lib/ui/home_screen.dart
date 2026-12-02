@@ -1,9 +1,12 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../core/downloads.dart';
+import '../core/models.dart';
 import '../core/hub_client.dart';
 import '../core/state.dart';
 import '../core/watch_together.dart';
+import 'downloads_screen.dart';
 import 'player_screen.dart';
 import 'remote_screen.dart';
 import '../theme/mediafy_theme.dart';
@@ -30,14 +33,32 @@ class HomeScreen extends ConsumerWidget {
         action: FilledButton(onPressed: () => ref.invalidate(homeProvider), child: const Text('Try again')),
       ),
       data: (data) {
+        final downloaded = ref
+            .watch(downloadsProvider)
+            .where((r) => r.state == DownloadState.done)
+            .map((r) => r.item)
+            .toList();
         if (data.rows.isEmpty && data.featured.isEmpty) {
           return CenteredMessage(
-            icon: Icons.video_library_outlined,
+            icon: data.problems.isEmpty ? Icons.video_library_outlined : Icons.cloud_off_rounded,
             title: data.problems.isEmpty ? 'Nothing here yet' : "Couldn't reach your servers",
             body: data.problems.isEmpty
                 ? 'Your libraries are empty, or still being scanned by the server.'
                 : data.problems.join('\n'),
-            action: FilledButton(onPressed: () => ref.invalidate(homeProvider), child: const Text('Try again')),
+            action: Wrap(
+              spacing: 10,
+              alignment: WrapAlignment.center,
+              children: [
+                FilledButton(onPressed: () => ref.invalidate(homeProvider), child: const Text('Try again')),
+                if (downloaded.isNotEmpty)
+                  OutlinedButton.icon(
+                    icon: const Icon(Icons.download_for_offline_rounded),
+                    label: Text('Watch your ${downloaded.length} download(s)'),
+                    onPressed: () =>
+                        Navigator.of(context).push(MaterialPageRoute(builder: (_) => const DownloadsScreen())),
+                  ),
+              ],
+            ),
           );
         }
         return RefreshIndicator(
@@ -70,6 +91,18 @@ class HomeScreen extends ConsumerWidget {
                         ),
                       ),
                     ),
+                  ),
+                ),
+              if (downloaded.isNotEmpty)
+                SliverToBoxAdapter(
+                  child: MediaRow(
+                    row: HomeRow(
+                      title: 'Downloaded',
+                      subtitle: 'Ready to watch offline',
+                      items: downloaded,
+                      shape: RowShape.landscape,
+                    ),
+                    sidePadding: side,
                   ),
                 ),
               SliverList.builder(

@@ -1,12 +1,15 @@
+import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../core/models.dart';
+import '../core/downloads.dart';
 import '../core/profiles.dart';
 import '../core/state.dart';
 import '../theme/mediafy_theme.dart';
 import 'cards.dart';
 import 'common.dart';
+import 'downloads_screen.dart';
 import 'player_screen.dart';
 
 void openItem(BuildContext context, MediaItem item) {
@@ -280,6 +283,7 @@ class _Actions extends ConsumerWidget {
           SoftButton(label: 'From the start', icon: Icons.replay_rounded, onPressed: () => playItem(context, item)),
         ] else if (item.isPlayable)
           PlayButton(label: 'Play', onPressed: () => playItem(context, item)),
+        if (item.isPlayable) DownloadButton(item: item),
         if (item.type == MediaType.movie || item.type == MediaType.series) _FeedbackButtons(item: item),
         if (item.isPlayable && item.alsoOn.isNotEmpty)
           SoftButton(
@@ -351,6 +355,33 @@ class _SeasonsSliverState extends ConsumerState<_SeasonsSliver> {
                 ),
               ),
             ),
+            if (!kIsWeb)
+              SliverToBoxAdapter(
+                child: Padding(
+                  padding: EdgeInsets.fromLTRB(widget.side, 10, widget.side, 0),
+                  child: Align(
+                    alignment: Alignment.centerLeft,
+                    child: TextButton.icon(
+                      icon: const Icon(Icons.download_rounded),
+                      label: Text('Download ${list[index].title}'),
+                      onPressed: () async {
+                        final episodes = await ref.read(childrenProvider(list[index]).future);
+                        final downloads = ref.read(downloadsProvider.notifier);
+                        for (final e in episodes.where((e) => !e.played)) {
+                          await downloads.add(e);
+                        }
+                        if (context.mounted) {
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            SnackBar(
+                              content: Text('Downloading ${episodes.where((e) => !e.played).length} episode(s)'),
+                            ),
+                          );
+                        }
+                      },
+                    ),
+                  ),
+                ),
+              ),
             const SliverToBoxAdapter(child: SizedBox(height: 12)),
             _EpisodesSliver(season: list[index], side: widget.side),
           ],

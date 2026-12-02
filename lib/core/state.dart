@@ -6,6 +6,7 @@ import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'demo.dart';
+import 'downloads.dart';
 import 'for_you.dart';
 import 'jellyfin.dart';
 import 'media_server.dart';
@@ -275,6 +276,13 @@ final homeProvider = FutureProvider<HomeData>((ref) async {
   final filter = ref.watch(contentFilterProvider);
   final feedback = ref.watch(tasteFeedbackProvider);
   final snaps = await Future.wait(servers.map(loadSnapshot));
+  // Servers answered: send progress made offline and top up travel mode.
+  if (snaps.any((s) => s.problem == null)) {
+    Future.microtask(() async {
+      await ref.read(offlineReportsProvider).flush().catchError((Object _) => 0);
+      await ref.read(downloadsProvider.notifier).syncTravel().catchError((Object _) => 0);
+    });
+  }
   return buildForYou(
     [
       for (final s in snaps)

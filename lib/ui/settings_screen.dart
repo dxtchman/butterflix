@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:url_launcher/url_launcher.dart';
@@ -11,6 +12,7 @@ import '../theme/mediafy_theme.dart';
 import '../theme/themes.dart';
 import 'common.dart';
 import 'sign_in_screen.dart';
+import 'downloads_screen.dart';
 import 'profiles_screen.dart';
 import 'remote_screen.dart';
 import 'theme_picker.dart';
@@ -109,6 +111,20 @@ class SettingsScreen extends ConsumerWidget {
           ),
         ),
         const SizedBox(height: 36),
+        if (!kIsWeb) ...[
+          Row(
+            children: [
+              const Expanded(child: _Section('Downloads')),
+              TextButton.icon(
+                icon: const Icon(Icons.download_for_offline_rounded),
+                label: const Text('Open downloads'),
+                onPressed: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const DownloadsScreen())),
+              ),
+            ],
+          ),
+          const DownloadSettings(),
+          const SizedBox(height: 36),
+        ],
         const _Section('Mediafy Hub'),
         const _HubSection(),
         const SizedBox(height: 36),

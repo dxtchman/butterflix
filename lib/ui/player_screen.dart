@@ -20,6 +20,7 @@ import '../core/models.dart';
 import '../core/playback_prefs.dart';
 import '../core/profiles.dart';
 import '../core/device.dart';
+import '../core/downloads.dart';
 import '../core/hub_client.dart';
 import '../core/remote.dart';
 import '../core/state.dart';
@@ -111,6 +112,11 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
   int _seenChat = 0;
   bool _roomWasJoined = false;
 
+  // Offline: playing a downloaded file.
+  DownloadRecord? _download;
+  late final Downloads _downloads = ref.read(downloadsProvider.notifier);
+  late final OfflineReports _offlineReports = ref.read(offlineReportsProvider);
+
   // Remote control
   RemoteTarget? _remote;
   Timer? _remoteTimer;
@@ -144,6 +150,8 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
     });
     _private; // capture now, before dispose could need it
     _sync;
+    _downloads;
+    _offlineReports;
     if (_isMobile) {
       _fullscreen = true;
       defaultEnterNativeFullscreen();
@@ -154,7 +162,18 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
   Future<void> _begin() async {
     try {
       _server = serverOf(ref, widget.item.accountId);
-      final session = await _server!.startPlayback(widget.item, start: widget.start, prefer: await _preference());
+      // A downloaded copy plays from disk, no network needed.
+      final local = _downloads.localFile(widget.item);
+      _download = local == null ? null : _downloads.recordFor(widget.item);
+      final session = local != null
+          ? PlaybackSession(
+              item: widget.item,
+              url: Uri.file(local).toString(),
+              headers: const {},
+              start: widget.start,
+              sessionId: ClientInfo.newId(),
+            )
+          : await _server!.startPlayback(widget.item, start: widget.start, prefer: await _preference());
       if (!mounted) return;
       _session = session;
       await _player.open(
@@ -205,6 +224,19 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
   Future<void> _loadExtras() async {
     final server = _server!;
     final item = widget.item;
+    final offline = _download;
+    if (offline != null) {
+      // Skip markers were saved with the download.
+      setState(() => _segments = offline.segments);
+      server
+          .nextEpisode(item)
+          .then((n) {
+            if (mounted) setState(() => _next = n);
+          })
+          .catchError((Object _) {});
+      unawaited(_findCopies(item).catchError((Object _) {}));
+      return;
+    }
     unawaited(_findCopies(item));
     final results = await Future.wait([
       server.segments(item).catchError((Object _) => <MediaSegment>[]),
@@ -774,6 +806,21 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
     _ticker?.cancel();
     _report(PlaybackEvent.stopped);
     _mirror();
+    _finishOffline();
+  }
+
+  /// Downloads: progress goes to the offline queue (sent when the server is
+  /// reachable), and a finished travel episode makes room for the next.
+  void _finishOffline() {
+    if (_download == null || _private) return;
+    final pos = _player.state.position;
+    final total = _player.state.duration > Duration.zero
+        ? _player.state.duration
+        : (widget.item.runtime ?? Duration.zero);
+    final played = _completed || (total > Duration.zero && pos.inMilliseconds >= total.inMilliseconds * 0.9);
+    _offlineReports.add(widget.item, pos, played: played);
+    unawaited(_offlineReports.flush().catchError((Object _) => 0));
+    if (played) unawaited(_downloads.markWatched(widget.item));
   }
 
   /// One library across servers: what you watched here is copied to the
