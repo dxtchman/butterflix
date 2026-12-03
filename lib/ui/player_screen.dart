@@ -3,7 +3,7 @@ import 'dart:async';
 // media_kit_video's controls are still built on the framework's deprecated
 // Material library, which is a separate copy from package:material_ui. The
 // player gives them that library's Theme and Material (as `fm`), and the
-// buttons Mediafy adds to the controls are fm widgets too, so they work in
+// buttons Butterflix adds to the controls are fm widgets too, so they work in
 // media_kit's own widgets. Everything else uses material_ui.
 // ignore: deprecated_member_use
 import 'package:flutter/material.dart' as fm;
@@ -25,7 +25,7 @@ import '../core/hub_client.dart';
 import '../core/remote.dart';
 import '../core/state.dart';
 import '../core/watch_together.dart';
-import '../theme/mediafy_theme.dart';
+import '../theme/butterflix_theme.dart';
 import 'common.dart';
 
 /// Opens the player and refreshes progress everywhere when it closes.
@@ -69,7 +69,7 @@ class PlayerScreen extends ConsumerStatefulWidget {
 }
 
 class _PlayerScreenState extends ConsumerState<PlayerScreen> {
-  late final Player _player = Player(configuration: const PlayerConfiguration(title: 'Mediafy'));
+  late final Player _player = Player(configuration: const PlayerConfiguration(title: 'Butterflix'));
   late final VideoController _video = VideoController(_player);
   final _subs = <StreamSubscription<Object?>>[];
   Timer? _ticker;
@@ -496,7 +496,7 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
           content: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              const Text('Friends join with this code: Mediafy → For You → Watch Together → Join.'),
+              const Text('Friends join with this code: Butterflix → For You → Watch Together → Join.'),
               const SizedBox(height: 16),
               SelectableText(code, style: const TextStyle(fontSize: 40, fontWeight: FontWeight.w900, letterSpacing: 8)),
               const SizedBox(height: 8),

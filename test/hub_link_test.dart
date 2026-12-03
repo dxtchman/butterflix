@@ -5,12 +5,12 @@ import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
-import 'package:mediafy/core/hub_client.dart';
-import 'package:mediafy/core/media_server.dart';
-import 'package:mediafy/core/models.dart';
-import 'package:mediafy/core/profiles.dart';
-import 'package:mediafy/core/state.dart';
-import 'package:mediafy_hub/mediafy_hub.dart';
+import 'package:butterflix/core/hub_client.dart';
+import 'package:butterflix/core/media_server.dart';
+import 'package:butterflix/core/models.dart';
+import 'package:butterflix/core/profiles.dart';
+import 'package:butterflix/core/state.dart';
+import 'package:butterflix_hub/butterflix_hub.dart';
 import 'package:shelf/shelf.dart' as shelf;
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -63,7 +63,7 @@ void main() {
     await phone.read(hubLinkProvider.future);
     await expectLater(link.pair('http://hub', '000000'), throwsA(isA<ApiException>()));
     await link.pair('http://hub', auth.newPairingCode());
-    expect(phone.read(hubLinkProvider).value?.name, 'Mediafy Hub');
+    expect(phone.read(hubLinkProvider).value?.name, 'Butterflix Hub');
     final (people, accounts) = await link.share();
     expect((people, accounts), (1, 1));
     expect(db.accounts().single.token, 'secret-token');

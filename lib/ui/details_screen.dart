@@ -6,7 +6,7 @@ import '../core/models.dart';
 import '../core/downloads.dart';
 import '../core/profiles.dart';
 import '../core/state.dart';
-import '../theme/mediafy_theme.dart';
+import '../theme/butterflix_theme.dart';
 import 'cards.dart';
 import 'common.dart';
 import 'downloads_screen.dart';

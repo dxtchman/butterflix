@@ -6,7 +6,7 @@ import 'media_server.dart';
 import 'models.dart';
 import 'state.dart';
 
-/// One person using Mediafy on this device. Each profile signs in to its
+/// One person using Butterflix on this device. Each profile signs in to its
 /// own server accounts, so history, resume points and For You are theirs.
 class Profile {
   const Profile({

@@ -2,7 +2,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../core/state.dart';
-import '../theme/mediafy_theme.dart';
+import '../theme/butterflix_theme.dart';
 import '../theme/themes.dart';
 import 'common.dart';
 import 'sign_in_screen.dart';
@@ -27,7 +27,7 @@ class ThemePickerScreen extends ConsumerWidget {
               padding: const EdgeInsets.fromLTRB(24, 40, 24, 40),
               child: Column(
                 children: [
-                  const MediafyWordmark(size: 40),
+                  const ButterflixWordmark(size: 40),
                   const SizedBox(height: 28),
                   Text('Pick your look', style: Theme.of(context).textTheme.headlineMedium),
                   const SizedBox(height: 8),
@@ -71,7 +71,7 @@ class ThemePickerScreen extends ConsumerWidget {
 class ThemeCard extends StatelessWidget {
   const ThemeCard({super.key, required this.look, required this.selected, required this.onTap, this.width = 250});
 
-  final MediafyLook look;
+  final ButterflixLook look;
   final bool selected;
   final VoidCallback onTap;
   final double width;

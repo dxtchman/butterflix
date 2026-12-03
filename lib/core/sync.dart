@@ -1,1 +1,1 @@
-export 'package:mediafy_core/sync.dart';
+export 'package:butterflix_core/sync.dart';

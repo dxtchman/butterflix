@@ -6,10 +6,10 @@ import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
-import 'package:mediafy/core/demo.dart';
-import 'package:mediafy/core/downloads.dart';
-import 'package:mediafy/core/models.dart';
-import 'package:mediafy/core/state.dart';
+import 'package:butterflix/core/demo.dart';
+import 'package:butterflix/core/downloads.dart';
+import 'package:butterflix/core/models.dart';
+import 'package:butterflix/core/state.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 final _file = List<int>.generate(100000, (i) => i % 251);
@@ -54,7 +54,7 @@ void main() {
   late List<String> ranges;
 
   setUp(() async {
-    dir = await Directory.systemTemp.createTemp('mediafy-downloads');
+    dir = await Directory.systemTemp.createTemp('butterflix-downloads');
     ranges = [];
     Downloads.overrideDirectory = dir;
     Downloads.overrideClient = () => fileClient(ranges);

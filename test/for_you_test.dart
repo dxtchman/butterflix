@@ -1,9 +1,9 @@
 import 'package:flutter_test/flutter_test.dart';
-import 'package:mediafy/core/for_you.dart';
-import 'package:mediafy/core/models.dart';
-import 'package:mediafy/core/profiles.dart';
-import 'package:mediafy/core/demo.dart';
-import 'package:mediafy/core/state.dart';
+import 'package:butterflix/core/for_you.dart';
+import 'package:butterflix/core/models.dart';
+import 'package:butterflix/core/profiles.dart';
+import 'package:butterflix/core/demo.dart';
+import 'package:butterflix/core/state.dart';
 
 MediaItem movie(
   String id,

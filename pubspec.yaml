@@ -1,4 +1,4 @@
-name: mediafy
+name: butterflix
 description: "One app for Plex, Jellyfin and Emby"
 # The following line prevents the package from being accidentally published to
 # pub.dev using `flutter pub publish`. This is preferred for private packages.
@@ -32,8 +32,8 @@ dependencies:
     sdk: flutter
   # The following adds the Cupertino Icons font to your application.
   # Use with the CupertinoIcons class for iOS style icons.
-  mediafy_core:
-    path: packages/mediafy_core
+  butterflix_core:
+    path: packages/butterflix_core
   flutter_riverpod: ^3.5.0
   http: ^1.6.0
   shared_preferences: ^2.5.6
@@ -48,7 +48,7 @@ dependencies:
   path_provider: ^2.1.6
 
 dev_dependencies:
-  mediafy_hub:
+  butterflix_hub:
     path: hub
   shelf: ^1.4.3
   flutter_test:

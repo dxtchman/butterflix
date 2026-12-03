@@ -6,7 +6,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../core/downloads.dart';
 import '../core/models.dart';
-import '../theme/mediafy_theme.dart';
+import '../theme/butterflix_theme.dart';
 import 'common.dart';
 import 'player_screen.dart';
 

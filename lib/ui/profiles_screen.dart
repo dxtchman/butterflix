@@ -2,7 +2,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../core/profiles.dart';
-import '../theme/mediafy_theme.dart';
+import '../theme/butterflix_theme.dart';
 import 'common.dart';
 import 'sign_in_screen.dart';
 
@@ -66,7 +66,7 @@ class ProfilePickerScreen extends ConsumerWidget {
               padding: const EdgeInsets.all(24),
               child: Column(
                 children: [
-                  const MediafyWordmark(size: 32),
+                  const ButterflixWordmark(size: 32),
                   const SizedBox(height: 32),
                   Text("Who's watching?", style: Theme.of(context).textTheme.headlineMedium),
                   const SizedBox(height: 32),

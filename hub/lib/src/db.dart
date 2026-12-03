@@ -1,7 +1,7 @@
 import 'dart:convert';
 import 'dart:io';
 
-import 'package:mediafy_core/mediafy_core.dart';
+import 'package:butterflix_core/butterflix_core.dart';
 import 'package:sqlite3/sqlite3.dart';
 
 /// The Hub's SQLite store. Everything lives in one file under the data

@@ -466,7 +466,7 @@ class DemoServer implements MediaServer {
   // ------------------------------------------------------------- live TV
 
   static const _channelNames = [
-    ('1', 'Mediafy News', ['Morning Brief', 'World Today', 'Markets Hour', 'Evening Report']),
+    ('1', 'Butterflix News', ['Morning Brief', 'World Today', 'Markets Hour', 'Evening Report']),
     ('2', 'Nature One', ['Ocean Worlds', 'The Long Migration', 'Night Hunters', 'Wild Coasts']),
     ('3', 'Cinema Classics', ['Glass Garden', 'Low Tide', 'Iron Valley', 'Last Train to Solenne']),
     ('4', 'Kids Fun', ['Paper Planets', 'Puzzle Pals', 'Story Time', 'Space Cadets']),

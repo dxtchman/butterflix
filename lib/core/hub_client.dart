@@ -8,7 +8,7 @@ import 'models.dart';
 import 'profiles.dart';
 import 'state.dart';
 
-/// This device's link to a Mediafy Hub.
+/// This device's link to a Butterflix Hub.
 class HubLink {
   const HubLink({required this.url, required this.name, required this.token});
 
@@ -17,7 +17,7 @@ class HubLink {
   final String token;
 }
 
-/// Pairs with a Mediafy Hub and moves profiles and server sign-ins between
+/// Pairs with a Butterflix Hub and moves profiles and server sign-ins between
 /// this device and the Hub, so the household is set up once and the Hub can
 /// keep watch state in step across servers.
 class HubLinkNotifier extends AsyncNotifier<HubLink?> {
@@ -30,7 +30,7 @@ class HubLinkNotifier extends AsyncNotifier<HubLink?> {
     if (url == null) return null;
     final token = await ref.read(accountStoreProvider).readSecret(_secret);
     if (token.isEmpty) return null;
-    return HubLink(url: url, name: prefs.getString('hub.name') ?? 'Mediafy Hub', token: token);
+    return HubLink(url: url, name: prefs.getString('hub.name') ?? 'Butterflix Hub', token: token);
   }
 
   Api get _api => ref.read(apiProvider);
@@ -49,7 +49,7 @@ class HubLinkNotifier extends AsyncNotifier<HubLink?> {
     );
     final token = '${json['token'] ?? ''}';
     if (token.isEmpty) throw ApiException("The Hub didn't accept this device.");
-    final name = '${(json['hub'] as Map?)?['name'] ?? 'Mediafy Hub'}';
+    final name = '${(json['hub'] as Map?)?['name'] ?? 'Butterflix Hub'}';
     await ref.read(accountStoreProvider).writeSecret(_secret, token);
     final prefs = ref.read(prefsProvider);
     await prefs.setString('hub.url', url);
@@ -138,7 +138,7 @@ String encodePeople(List<Profile> people) => jsonEncode([for (final p in people)
 /// Opens a WebSocket to the paired Hub (Watch Together, remote control).
 Future<WebSocketChannel> connectHubSocket(Ref ref) async {
   final link = await ref.read(hubLinkProvider.future);
-  if (link == null) throw ApiException('Connect to your Mediafy Hub first (Settings → Mediafy Hub).');
+  if (link == null) throw ApiException('Connect to your Butterflix Hub first (Settings → Butterflix Hub).');
   return openHubSocket(link);
 }
 

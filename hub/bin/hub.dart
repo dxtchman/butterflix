@@ -1,8 +1,8 @@
 import 'dart:async';
 import 'dart:io';
 
-import 'package:mediafy_core/mediafy_core.dart';
-import 'package:mediafy_hub/mediafy_hub.dart';
+import 'package:butterflix_core/butterflix_core.dart';
+import 'package:butterflix_hub/butterflix_hub.dart';
 import 'package:shelf/shelf_io.dart' as io;
 
 /// Configuration comes from the environment:
@@ -31,7 +31,7 @@ Future<void> main() async {
 
   final http = await io.serve(server.handler, host, port);
   db.log('hub', 'Hub $hubVersion started on ${http.address.address}:${http.port}');
-  stdout.writeln('Mediafy Hub $hubVersion on http://${http.address.address}:${http.port}');
+  stdout.writeln('Butterflix Hub $hubVersion on http://${http.address.address}:${http.port}');
   // First sync shortly after start, then on the schedule.
   Timer(const Duration(seconds: 30), sync.run);
 

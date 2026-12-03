@@ -18,11 +18,11 @@ enum HeroStyle {
 /// bottom bar.
 enum NavStyle { topBar, pillBar, rail }
 
-/// Everything that makes one Mediafy theme look and behave differently
+/// Everything that makes one Butterflix theme look and behave differently
 /// from another. Screens read it with `context.look`.
 @immutable
-class MediafyLook extends ThemeExtension<MediafyLook> {
-  const MediafyLook({
+class ButterflixLook extends ThemeExtension<ButterflixLook> {
+  const ButterflixLook({
     required this.id,
     required this.name,
     required this.tagline,
@@ -93,14 +93,14 @@ class MediafyLook extends ThemeExtension<MediafyLook> {
   Color get onPlayColor => onPlayButton ?? onAccent;
 
   @override
-  MediafyLook copyWith() => this;
+  ButterflixLook copyWith() => this;
 
   @override
-  MediafyLook lerp(MediafyLook? other, double t) {
+  ButterflixLook lerp(ButterflixLook? other, double t) {
     if (other == null) return this;
     // Colours blend during theme switches; structure flips at the midpoint.
     final base = t < 0.5 ? this : other;
-    return MediafyLook(
+    return ButterflixLook(
       id: base.id,
       name: base.name,
       tagline: base.tagline,
@@ -128,7 +128,7 @@ class MediafyLook extends ThemeExtension<MediafyLook> {
 }
 
 extension LookContext on BuildContext {
-  MediafyLook get look => Theme.of(this).extension<MediafyLook>()!;
+  ButterflixLook get look => Theme.of(this).extension<ButterflixLook>()!;
 
   bool get isWide => MediaQuery.sizeOf(this).width >= 840;
 }

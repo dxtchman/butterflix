@@ -3,10 +3,10 @@ import 'dart:convert';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
-import 'package:mediafy/core/jellyfin.dart';
-import 'package:mediafy/core/media_server.dart';
-import 'package:mediafy/core/models.dart';
-import 'package:mediafy/core/plex.dart';
+import 'package:butterflix/core/jellyfin.dart';
+import 'package:butterflix/core/media_server.dart';
+import 'package:butterflix/core/models.dart';
+import 'package:butterflix/core/plex.dart';
 
 const client = ClientInfo(deviceId: 'dev123');
 

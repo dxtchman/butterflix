@@ -8,7 +8,7 @@ import '../core/hub_client.dart';
 import '../core/playback_prefs.dart';
 import '../core/profiles.dart';
 import '../core/state.dart';
-import '../theme/mediafy_theme.dart';
+import '../theme/butterflix_theme.dart';
 import '../theme/themes.dart';
 import 'common.dart';
 import 'sign_in_screen.dart';
@@ -87,7 +87,7 @@ class SettingsScreen extends ConsumerWidget {
                       builder: (context) => AlertDialog(
                         title: Text('Remove ${a.serverName}?'),
                         content: const Text(
-                          'Mediafy signs out of this server on this device. Nothing on the server changes.',
+                          'Butterflix signs out of this server on this device. Nothing on the server changes.',
                         ),
                         actions: [
                           TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Cancel')),
@@ -125,12 +125,12 @@ class SettingsScreen extends ConsumerWidget {
           const DownloadSettings(),
           const SizedBox(height: 36),
         ],
-        const _Section('Mediafy Hub'),
+        const _Section('Butterflix Hub'),
         const _HubSection(),
         const SizedBox(height: 36),
         const _Section('About'),
         Text(
-          'Mediafy ${ref.watch(clientInfoProvider).version} · ${ref.watch(clientInfoProvider).platform}',
+          'Butterflix ${ref.watch(clientInfoProvider).version} · ${ref.watch(clientInfoProvider).platform}',
           style: TextStyle(color: look.textDim),
         ),
         const SizedBox(height: 4),

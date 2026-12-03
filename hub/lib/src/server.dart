@@ -1,7 +1,7 @@
 import 'dart:convert';
 import 'dart:io';
 
-import 'package:mediafy_core/mediafy_core.dart';
+import 'package:butterflix_core/butterflix_core.dart';
 import 'package:shelf/shelf.dart';
 import 'package:shelf_router/shelf_router.dart';
 import 'package:shelf_static/shelf_static.dart';
@@ -13,7 +13,7 @@ import 'sync_engine.dart';
 
 const hubVersion = '0.2.0';
 
-/// HTTP API for the admin panel (cookie session) and for paired Mediafy
+/// HTTP API for the admin panel (cookie session) and for paired Butterflix
 /// apps (bearer device token), plus the panel's static files.
 class HubServer {
   HubServer({
@@ -35,7 +35,7 @@ class HubServer {
   final MediaServer Function(ServerAccount) _connect;
   final _started = DateTime.now();
 
-  static const _cookie = 'mediafy_hub';
+  static const _cookie = 'butterflix_hub';
 
   Handler get handler {
     final api = Router()
@@ -69,7 +69,7 @@ class HubServer {
     return const Pipeline().addMiddleware(_securityHeaders).addHandler(withStatic.handler);
   }
 
-  Map<String, Object> get _hubInfo => {'name': db.setting('hub.name') ?? 'Mediafy Hub', 'version': hubVersion};
+  Map<String, Object> get _hubInfo => {'name': db.setting('hub.name') ?? 'Butterflix Hub', 'version': hubVersion};
 
   static Middleware get _securityHeaders =>
       (inner) => (request) async {
@@ -277,7 +277,7 @@ class HubServer {
     }
     final token = HubAuth.newToken();
     final id = ClientInfo.newId();
-    final name = '${body['name'] ?? 'Mediafy'}'.trim();
+    final name = '${body['name'] ?? 'Butterflix'}'.trim();
     db.addDevice(id: id, name: name, platform: '${body['platform'] ?? ''}', tokenHash: HubAuth.hashToken(token));
     db.log('device', 'Paired $name');
     return _json({'deviceId': id, 'token': token, 'hub': _hubInfo});

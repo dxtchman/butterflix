@@ -3,7 +3,7 @@
 /// which kind of server an item came from.
 library;
 
-/// Mediafy is TV and movies for now. Music support stays in the model and
+/// Butterflix is TV and movies for now. Music support stays in the model and
 /// backends, but music libraries, albums and music rows are hidden while
 /// this is false.
 const kMusicEnabled = false;

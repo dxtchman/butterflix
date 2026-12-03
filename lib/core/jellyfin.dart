@@ -1,1 +1,1 @@
-export 'package:mediafy_core/jellyfin.dart';
+export 'package:butterflix_core/jellyfin.dart';

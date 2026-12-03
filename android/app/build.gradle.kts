@@ -9,19 +9,19 @@ plugins {
 
 // Release signing: CI passes the key through environment variables (GitHub
 // secrets); on the dev PC it lives outside the repo in
-// ~/.config/mediafy/signing/key.properties. Without either, release builds
+// ~/.config/butterflix/signing/key.properties. Without either, release builds
 // fall back to the debug key so `flutter run --release` still works.
 val signing = Properties().apply {
-    val local = File(System.getProperty("user.home"), ".config/mediafy/signing/key.properties")
+    val local = File(System.getProperty("user.home"), ".config/butterflix/signing/key.properties")
     if (local.exists()) FileInputStream(local).use { load(it) }
-    System.getenv("MEDIAFY_KEYSTORE")?.let { setProperty("storeFile", it) }
-    System.getenv("MEDIAFY_KEYSTORE_PASSWORD")?.let { setProperty("storePassword", it); setProperty("keyPassword", it) }
-    System.getenv("MEDIAFY_KEY_ALIAS")?.let { setProperty("keyAlias", it) }
+    System.getenv("BUTTERFLIX_KEYSTORE")?.let { setProperty("storeFile", it) }
+    System.getenv("BUTTERFLIX_KEYSTORE_PASSWORD")?.let { setProperty("storePassword", it); setProperty("keyPassword", it) }
+    System.getenv("BUTTERFLIX_KEY_ALIAS")?.let { setProperty("keyAlias", it) }
 }
 val hasReleaseKey = signing.getProperty("storeFile")?.let { File(it).exists() } == true
 
 android {
-    namespace = "com.andy.mediafy"
+    namespace = "com.andy.butterflix"
     compileSdk = flutter.compileSdkVersion
     ndkVersion = flutter.ndkVersion
 
@@ -31,7 +31,7 @@ android {
     }
 
     defaultConfig {
-        applicationId = "com.andy.mediafy"
+        applicationId = "com.andy.butterflix"
         // You can update the following values to match your application needs.
         // For more information, see: https://flutter.dev/to/review-gradle-config.
         minSdk = flutter.minSdkVersion
@@ -49,7 +49,7 @@ android {
             create("release") {
                 storeFile = File(signing.getProperty("storeFile"))
                 storePassword = signing.getProperty("storePassword")
-                keyAlias = signing.getProperty("keyAlias") ?: "mediafy"
+                keyAlias = signing.getProperty("keyAlias") ?: "butterflix"
                 keyPassword = signing.getProperty("keyPassword")
             }
         }

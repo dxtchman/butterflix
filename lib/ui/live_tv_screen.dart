@@ -8,7 +8,7 @@ import 'package:media_kit_video/media_kit_video.dart';
 import '../core/media_server.dart';
 import '../core/models.dart';
 import '../core/state.dart';
-import '../theme/mediafy_theme.dart';
+import '../theme/butterflix_theme.dart';
 import 'cards.dart';
 import 'common.dart';
 
@@ -452,7 +452,7 @@ class LivePlayerScreen extends ConsumerStatefulWidget {
 }
 
 class _LivePlayerScreenState extends ConsumerState<LivePlayerScreen> {
-  late final Player _player = Player(configuration: const PlayerConfiguration(title: 'Mediafy'));
+  late final Player _player = Player(configuration: const PlayerConfiguration(title: 'Butterflix'));
   late final VideoController _video = VideoController(_player);
   late LiveChannel _channel = widget.channel;
   late final Map<String, MediaServer> _servers = ref.read(serversProvider);

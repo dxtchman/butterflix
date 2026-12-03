@@ -1,4 +1,4 @@
-package com.andy.mediafy
+package com.andy.butterflix
 
 import android.app.UiModeManager
 import android.content.Context
@@ -12,7 +12,7 @@ class MainActivity : FlutterActivity() {
         super.configureFlutterEngine(flutterEngine)
         // Lets the Flutter side ask whether it is running on a TV (Android TV,
         // Google TV, Fire TV), to switch to remote-friendly player controls.
-        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "mediafy/device").setMethodCallHandler { call, result ->
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "butterflix/device").setMethodCallHandler { call, result ->
             when (call.method) {
                 "isTv" -> {
                     val ui = getSystemService(Context.UI_MODE_SERVICE) as UiModeManager

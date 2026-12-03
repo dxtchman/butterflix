@@ -9,7 +9,7 @@ import '../core/jellyfin.dart';
 import '../core/models.dart';
 import '../core/plex.dart';
 import '../core/state.dart';
-import '../theme/mediafy_theme.dart';
+import '../theme/butterflix_theme.dart';
 import 'common.dart';
 
 enum _Flow { choose, embyFamily, plex }
@@ -94,7 +94,7 @@ class _Choose extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        const MediafyWordmark(size: 40),
+        const ButterflixWordmark(size: 40),
         const SizedBox(height: 12),
         Text(
           welcome ? 'One app for your Plex, Jellyfin and Emby servers.' : 'Add another server',
@@ -307,7 +307,7 @@ class _EmbyFamilyFlowState extends ConsumerState<_EmbyFamilyFlow> {
                   const SizedBox(height: 12),
                   Text(
                     'In Jellyfin on another device, open your profile → Quick Connect and enter this code. '
-                    'Mediafy signs in as soon as you approve it.',
+                    'Butterflix signs in as soon as you approve it.',
                     textAlign: TextAlign.center,
                     style: TextStyle(color: look.textDim),
                   ),
@@ -481,7 +481,7 @@ class _PlexFlowState extends ConsumerState<_PlexFlow> {
         const SizedBox(height: 6),
         if (servers == null) ...[
           Text(
-            'Mediafy opens plex.tv in your browser. Sign in there and approve Mediafy; your password never passes through this app.',
+            'Butterflix opens plex.tv in your browser. Sign in there and approve Butterflix; your password never passes through this app.',
             style: TextStyle(color: look.textDim),
           ),
           const SizedBox(height: 24),
@@ -542,9 +542,9 @@ class _PlexFlowState extends ConsumerState<_PlexFlow> {
   }
 }
 
-/// "MEDIAFY" set in the theme's style.
-class MediafyWordmark extends StatelessWidget {
-  const MediafyWordmark({super.key, this.size = 24, this.align = TextAlign.center});
+/// "BUTTERFLIX" set in the theme's style.
+class ButterflixWordmark extends StatelessWidget {
+  const ButterflixWordmark({super.key, this.size = 24, this.align = TextAlign.center});
 
   final double size;
   final TextAlign align;
@@ -553,7 +553,7 @@ class MediafyWordmark extends StatelessWidget {
   Widget build(BuildContext context) {
     final look = context.look;
     final text = Text(
-      look.id == 'cinema' ? 'MEDIAFY' : 'Mediafy',
+      look.id == 'cinema' ? 'BUTTERFLIX' : 'Butterflix',
       textAlign: align,
       style: TextStyle(
         fontSize: size,

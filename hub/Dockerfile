@@ -1,8 +1,8 @@
-# Mediafy Hub container. Build from the repository root:
-#   podman build -f hub/Dockerfile -t localhost/mediafy-hub:latest .
+# Butterflix Hub container. Build from the repository root:
+#   podman build -f hub/Dockerfile -t localhost/butterflix-hub:latest .
 FROM docker.io/library/dart:stable AS build
 WORKDIR /src
-COPY packages/mediafy_core packages/mediafy_core
+COPY packages/butterflix_core packages/butterflix_core
 COPY hub hub
 WORKDIR /src/hub
 RUN rm -rf .dart_tool data build && dart pub get && dart build cli -o /out

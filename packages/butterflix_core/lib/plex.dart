@@ -525,8 +525,8 @@ class PlexServerChoice {
   final List<({String uri, bool local, bool relay})> connections;
 }
 
-/// plex.tv PIN sign-in: Mediafy shows a code, the user approves it at
-/// plex.tv in their browser, and Mediafy never sees their password.
+/// plex.tv PIN sign-in: Butterflix shows a code, the user approves it at
+/// plex.tv in their browser, and Butterflix never sees their password.
 class PlexAuth {
   PlexAuth(this.client, [Api? api]) : _api = api ?? Api();
 

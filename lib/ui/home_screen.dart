@@ -9,7 +9,7 @@ import '../core/watch_together.dart';
 import 'downloads_screen.dart';
 import 'player_screen.dart';
 import 'remote_screen.dart';
-import '../theme/mediafy_theme.dart';
+import '../theme/butterflix_theme.dart';
 import 'cards.dart';
 import 'common.dart';
 import 'hero.dart';

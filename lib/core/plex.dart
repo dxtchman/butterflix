@@ -1,1 +1,1 @@
-export 'package:mediafy_core/plex.dart';
+export 'package:butterflix_core/plex.dart';

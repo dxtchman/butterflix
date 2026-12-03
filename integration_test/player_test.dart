@@ -8,12 +8,12 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:media_kit/media_kit.dart';
-import 'package:mediafy/core/demo.dart';
-import 'package:mediafy/core/downloads.dart';
-import 'package:mediafy/core/models.dart';
-import 'package:mediafy/core/state.dart';
-import 'package:mediafy/theme/themes.dart';
-import 'package:mediafy/ui/player_screen.dart';
+import 'package:butterflix/core/demo.dart';
+import 'package:butterflix/core/downloads.dart';
+import 'package:butterflix/core/models.dart';
+import 'package:butterflix/core/state.dart';
+import 'package:butterflix/theme/themes.dart';
+import 'package:butterflix/ui/player_screen.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 /// Serves one local file and records what the player reports back.
@@ -66,13 +66,13 @@ Future<void> settle(WidgetTester tester, {int seconds = 1}) async {
 }
 
 /// Runs on a real device/desktop: `flutter test integration_test -d linux`
-/// with MEDIAFY_TEST_CLIP pointing at a video file.
+/// with BUTTERFLIX_TEST_CLIP pointing at a video file.
 void main() {
   IntegrationTestWidgetsFlutterBinding.ensureInitialized();
 
   testWidgets('libmpv plays a local MKV, resumes from a position and reports progress', (tester) async {
-    final clip = Platform.environment['MEDIAFY_TEST_CLIP'] ?? const String.fromEnvironment('MEDIAFY_TEST_CLIP');
-    expect(clip, isNotEmpty, reason: 'set MEDIAFY_TEST_CLIP');
+    final clip = Platform.environment['BUTTERFLIX_TEST_CLIP'] ?? const String.fromEnvironment('BUTTERFLIX_TEST_CLIP');
+    expect(clip, isNotEmpty, reason: 'set BUTTERFLIX_TEST_CLIP');
     MediaKit.ensureInitialized();
     SharedPreferences.setMockInitialValues({});
     final prefs = await SharedPreferences.getInstance();
@@ -145,7 +145,7 @@ void main() {
   });
 
   testWidgets('skip intro jumps past it; credits bring Up Next, which plays the next episode', (tester) async {
-    final clip = Platform.environment['MEDIAFY_TEST_CLIP'] ?? const String.fromEnvironment('MEDIAFY_TEST_CLIP');
+    final clip = Platform.environment['BUTTERFLIX_TEST_CLIP'] ?? const String.fromEnvironment('BUTTERFLIX_TEST_CLIP');
     MediaKit.ensureInitialized();
     SharedPreferences.setMockInitialValues({});
     final prefs = await SharedPreferences.getInstance();
@@ -216,9 +216,9 @@ void main() {
   });
 
   testWidgets('a downloaded title plays from disk with its saved skip markers', (tester) async {
-    final clip = Platform.environment['MEDIAFY_TEST_CLIP'] ?? const String.fromEnvironment('MEDIAFY_TEST_CLIP');
+    final clip = Platform.environment['BUTTERFLIX_TEST_CLIP'] ?? const String.fromEnvironment('BUTTERFLIX_TEST_CLIP');
     MediaKit.ensureInitialized();
-    final dir = await Directory.systemTemp.createTemp('mediafy-offline');
+    final dir = await Directory.systemTemp.createTemp('butterflix-offline');
     addTearDown(() => dir.delete(recursive: true));
     const ep = MediaItem(
       accountId: 'demo:demo:demo',

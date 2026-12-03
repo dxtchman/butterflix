@@ -2,10 +2,10 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../core/remote.dart';
-import '../theme/mediafy_theme.dart';
+import '../theme/butterflix_theme.dart';
 import 'common.dart';
 
-/// Phone as a remote: controls Mediafy playing on a TV or computer in the
+/// Phone as a remote: controls Butterflix playing on a TV or computer in the
 /// same household (through the Hub).
 class RemoteScreen extends ConsumerStatefulWidget {
   const RemoteScreen({super.key});
@@ -64,8 +64,7 @@ class _RemoteScreenState extends ConsumerState<RemoteScreen> {
                     const CenteredMessage(
                       icon: Icons.cast_rounded,
                       title: 'Nothing playing',
-                      body:
-                          'Start something in Mediafy on a TV or computer paired with your Hub, and it shows up here.',
+                      body: 'Start something in Butterflix on a TV or computer paired with your Hub, and it shows up here.',
                     )
                   else ...[
                     Wrap(

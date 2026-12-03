@@ -1,5 +1,5 @@
-name: mediafy_hub
-description: Mediafy Hub, the PC companion for the Mediafy app (admin panel, watch sync, Watch Together relay).
+name: butterflix_hub
+description: Butterflix Hub, the PC companion for the Butterflix app (admin panel, watch sync, Watch Together relay).
 version: 0.2.0
 publish_to: none
 
@@ -9,8 +9,8 @@ environment:
 dependencies:
   crypto: ^3.0.8
   http: ^1.6.0
-  mediafy_core:
-    path: ../packages/mediafy_core
+  butterflix_core:
+    path: ../packages/butterflix_core
   shelf: ^1.4.3
   shelf_router: ^1.1.5
   shelf_static: ^1.2.0

@@ -1,6 +1,6 @@
 import 'dart:async';
 
-import 'package:mediafy_core/mediafy_core.dart';
+import 'package:butterflix_core/butterflix_core.dart';
 
 import 'db.dart';
 

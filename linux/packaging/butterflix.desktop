@@ -1,10 +1,10 @@
 [Desktop Entry]
 Type=Application
-Name=Mediafy
+Name=Butterflix
 GenericName=Media player
 Comment=Plex, Jellyfin and Emby in one app
-Exec=@BUNDLE@/mediafy
-Icon=mediafy
+Exec=@BUNDLE@/butterflix
+Icon=butterflix
 Terminal=false
 Categories=AudioVideo;Video;Player;
-StartupWMClass=com.andy.mediafy
+StartupWMClass=com.andy.butterflix

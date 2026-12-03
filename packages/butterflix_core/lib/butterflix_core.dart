@@ -1,4 +1,4 @@
-/// Shared by the Mediafy app and Mediafy Hub.
+/// Shared by the Butterflix app and Butterflix Hub.
 library;
 
 export 'config.dart';

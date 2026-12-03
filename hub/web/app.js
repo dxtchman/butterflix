@@ -1,4 +1,4 @@
-// Mediafy Hub admin panel. Plain JS, no build step.
+// Butterflix Hub admin panel. Plain JS, no build step.
 'use strict';
 
 const app = document.getElementById('app');
@@ -14,7 +14,7 @@ const pages = [
   ['activity', 'Activity', '≡'],
   ['settings', 'Settings', '⚙'],
 ];
-let state = { status: null, hub: { name: 'Mediafy Hub' } };
+let state = { status: null, hub: { name: 'Butterflix Hub' } };
 
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
@@ -69,14 +69,14 @@ async function boot() {
     if (!s.signedIn) return login();
     route();
   } catch (e) {
-    app.innerHTML = `<div class="center"><div class="auth"><div class="wordmark">Mediafy<small>Hub</small></div>
+    app.innerHTML = `<div class="center"><div class="auth"><div class="wordmark">Butterflix<small>Hub</small></div>
       <h1>Can't reach the Hub</h1><p>${esc(e.message)}</p></div></div>`;
   }
 }
 
 function authCard(title, text, fields, submit, onSubmit) {
   app.innerHTML = `<div class="center"><form class="auth" id="f">
-    <div class="wordmark">Mediafy<small>Hub</small></div>
+    <div class="wordmark">Butterflix<small>Hub</small></div>
     <h1>${title}</h1><p>${text}</p>${fields}
     <div style="margin-top:22px"><button class="btn" type="submit">${submit}</button></div>
     <div class="error" id="err"></div></form></div>`;
@@ -99,8 +99,8 @@ function authCard(title, text, fields, submit, onSubmit) {
 function setup() {
   authCard(
     'Set up your Hub',
-    'Choose a name and an admin password. The password protects this panel; Mediafy apps pair with one-time codes instead.',
-    `<label>Hub name</label><input type="text" name="name" value="Mediafy Hub" maxlength="40">
+    'Choose a name and an admin password. The password protects this panel; Butterflix apps pair with one-time codes instead.',
+    `<label>Hub name</label><input type="text" name="name" value="Butterflix Hub" maxlength="40">
      <label>Admin password</label><input type="password" name="password" minlength="8" required autocomplete="new-password">
      <label>Repeat password</label><input type="password" name="again" minlength="8" required autocomplete="new-password">`,
     'Create',
@@ -131,7 +131,7 @@ window.addEventListener('hashchange', route);
 
 async function shell(page) {
   app.innerHTML = `<div class="shell"><nav>
-      <div class="wordmark">Mediafy<small>${esc(state.hub.name)}</small></div>
+      <div class="wordmark">Butterflix<small>${esc(state.hub.name)}</small></div>
       ${pages.map(([id, label, ico]) => `<a href="#/${id}" class="${id === page ? 'on' : ''}"><span class="ico">${ico}</span>${label}</a>`).join('')}
       <div class="spacer"></div>
       <a href="#" id="logout"><span class="ico">⏻</span>Sign out</a>
@@ -166,7 +166,7 @@ const views = {
           ${s.people.length ? s.people.map((p) => `<div class="row">${avatar(p)}<div class="grow">
             <div class="title">${esc(p.name)}${p.kids ? '<span class="pill">Kids</span>' : ''}${p.private ? '<span class="pill">Private</span>' : ''}</div>
             <div class="meta">${p.servers.map((x) => esc(x.server)).join(' · ') || 'No servers'}</div></div></div>`).join('')
-            : '<div class="empty">No profiles shared yet. In Mediafy: Settings → Mediafy Hub → Share profiles.</div>'}</div>
+            : '<div class="empty">No profiles shared yet. In Butterflix: Settings → Butterflix Hub → Share profiles.</div>'}</div>
         <div class="card"><h3>Watch sync</h3>
           <div class="big">${s.sync.enabled ? (s.sync.lastChanges || 0) : 'Off'}<span class="hint">${s.sync.enabled ? ' changes last run' : ''}</span></div>
           <div class="row"><div class="grow"><div class="meta">Last run ${ago(s.sync.lastRun)} · next ${s.sync.nextRun ? ago(s.sync.nextRun) : '—'}</div></div>
@@ -187,12 +187,12 @@ const views = {
   async people(main) {
     const s = state.status;
     main.innerHTML = `<h2>People</h2>
-      <p class="sub">Profiles shared from Mediafy apps. Each person's servers are kept in step by Watch sync, and newly paired devices get everyone's profiles.</p>
+      <p class="sub">Profiles shared from Butterflix apps. Each person's servers are kept in step by Watch sync, and newly paired devices get everyone's profiles.</p>
       <div class="card">${s.people.length ? s.people.map((p) => `<div class="row">${avatar(p)}<div class="grow">
         <div class="title">${esc(p.name)}${p.kids ? '<span class="pill">Kids</span>' : ''}${p.private ? '<span class="pill">Private</span>' : ''}</div>
         <div class="meta">${p.servers.map((x) => `${esc(x.server)} as ${esc(x.user)}`).join(' · ') || 'No servers'}</div></div>
         <button class="btn danger" data-person="${esc(p.id)}">Remove</button></div>`).join('')
-        : '<div class="empty">No profiles shared yet. In Mediafy: Settings → Mediafy Hub → Share profiles.</div>'}</div>`;
+        : '<div class="empty">No profiles shared yet. In Butterflix: Settings → Butterflix Hub → Share profiles.</div>'}</div>`;
     main.querySelectorAll('[data-person]').forEach((b) => (b.onclick = async () => {
       if (!confirm('Remove this person from the Hub? Their profile stays on their devices.')) return;
       await api(`/api/admin/people/${encodeURIComponent(b.dataset.person)}`, { method: 'DELETE' });
@@ -204,10 +204,10 @@ const views = {
   async devices(main) {
     const s = state.status;
     main.innerHTML = `<h2>Devices</h2>
-      <p class="sub">Phones, TVs and computers running Mediafy that are paired with this Hub.</p>
+      <p class="sub">Phones, TVs and computers running Butterflix that are paired with this Hub.</p>
       <div class="grid">
         <div class="card"><h3>Pair a device</h3>
-          <p class="hint">In Mediafy open Settings → Mediafy Hub, enter this Hub's address and the code below.</p>
+          <p class="hint">In Butterflix open Settings → Butterflix Hub, enter this Hub's address and the code below.</p>
           <div id="pair"><button class="btn" id="newcode">Show a pairing code</button></div></div>
         <div class="card"><h3>Paired</h3>
           ${s.devices.length ? s.devices.map((d) => `<div class="row"><div class="grow">
@@ -277,7 +277,7 @@ const views = {
         <div style="margin-top:18px"><button class="btn" type="submit">Change password</button></div>
         <div class="error" id="err"></div></form>
       <div class="card"><h3>Address</h3>
-        <p class="hint">Mediafy apps connect to <b>${esc(location.origin)}</b>. The Hub listens on this computer only;
+        <p class="hint">Butterflix apps connect to <b>${esc(location.origin)}</b>. The Hub listens on this computer only;
         phones and TVs reach it once it is published through your tunnel.</p></div></div>`;
     document.getElementById('pw').onsubmit = async (e) => {
       e.preventDefault();
@@ -294,7 +294,7 @@ const views = {
 };
 
 function serversList(servers) {
-  if (!servers.length) return '<div class="empty">No servers yet: they appear once a Mediafy app shares its profiles.</div>';
+  if (!servers.length) return '<div class="empty">No servers yet: they appear once a Butterflix app shares its profiles.</div>';
   return servers.map((x) => `<div class="row"><div class="dot ${x.ok ? 'ok' : 'bad'}"></div><div class="grow">
     <div class="title">${esc(x.name)}<span class="pill">${esc(x.kind)}</span></div>
     <div class="meta">${x.ok ? `${x.libraries} libraries · ${x.ms} ms` : esc(x.error)}</div></div></div>`).join('');

@@ -1,1 +1,1 @@
-export 'package:mediafy_core/for_you.dart';
+export 'package:butterflix_core/for_you.dart';

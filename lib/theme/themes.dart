@@ -1,10 +1,10 @@
 import 'package:material_ui/material_ui.dart';
 
-import 'mediafy_theme.dart';
+import 'butterflix_theme.dart';
 
 /// Cinema: black, bold and full-bleed, with a red accent and tight rows of
 /// 16:9 tiles that grow on hover.
-const cinema = MediafyLook(
+const cinema = ButterflixLook(
   id: 'cinema',
   name: 'Cinema',
   tagline: 'Big artwork, bold type, black stage',
@@ -29,7 +29,7 @@ const cinema = MediafyLook(
 
 /// Glass: calm, rounded and frosted, with soft shadows, wide shelves and a
 /// floating tab bar.
-const glass = MediafyLook(
+const glass = ButterflixLook(
   id: 'glass',
   name: 'Glass',
   tagline: 'Frosted panels, soft depth, quiet motion',
@@ -58,7 +58,7 @@ const glass = MediafyLook(
 
 /// Wave: Jellywave's colours. Near-black with the purple-to-Jellyfin-blue
 /// sweep on buttons and highlights, rounded posters that glow on hover.
-const wave = MediafyLook(
+const wave = ButterflixLook(
   id: 'wave',
   name: 'Wave',
   tagline: 'Jellywave colours, gradients and glow',
@@ -82,9 +82,9 @@ const wave = MediafyLook(
 
 const allLooks = [cinema, glass, wave];
 
-MediafyLook lookById(String id) => allLooks.firstWhere((l) => l.id == id, orElse: () => cinema);
+ButterflixLook lookById(String id) => allLooks.firstWhere((l) => l.id == id, orElse: () => cinema);
 
-ThemeData buildTheme(MediafyLook look) {
+ThemeData buildTheme(ButterflixLook look) {
   final scheme = ColorScheme.dark(
     primary: look.accent,
     onPrimary: look.onAccent,

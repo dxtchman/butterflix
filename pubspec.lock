@@ -33,6 +33,20 @@ packages:
       url: "https://pub.dev"
     source: hosted
     version: "2.1.2"
+  butterflix_core:
+    dependency: "direct main"
+    description:
+      path: "packages/butterflix_core"
+      relative: true
+    source: path
+    version: "0.2.0"
+  butterflix_hub:
+    dependency: "direct dev"
+    description:
+      path: hub
+      relative: true
+    source: path
+    version: "0.2.0"
   characters:
     dependency: transitive
     description:
@@ -468,20 +482,6 @@ packages:
       url: "https://pub.dev"
     source: hosted
     version: "2.0.1"
-  mediafy_core:
-    dependency: "direct main"
-    description:
-      path: "packages/mediafy_core"
-      relative: true
-    source: path
-    version: "0.2.0"
-  mediafy_hub:
-    dependency: "direct dev"
-    description:
-      path: hub
-      relative: true
-    source: path
-    version: "0.2.0"
   meta:
     dependency: transitive
     description:

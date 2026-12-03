@@ -94,7 +94,7 @@ abstract class MediaServer {
   Future<void> setProgress(MediaItem item, Duration position);
 }
 
-/// Who we are, sent to servers so they can show "Mediafy on Linux" in their
+/// Who we are, sent to servers so they can show "Butterflix on Linux" in their
 /// device lists.
 class ClientInfo {
   const ClientInfo({required this.deviceId, this.version = '0.2.0', this.platform = 'Linux'});
@@ -105,7 +105,7 @@ class ClientInfo {
   /// "Android", "iOS", "Windows", "macOS", "Linux", "Web" or "Hub".
   final String platform;
 
-  static const appName = 'Mediafy';
+  static const appName = 'Butterflix';
 
   String get deviceName => '$appName on $platform';
 
@@ -192,7 +192,7 @@ class Api {
         final next = current.resolve(location);
         if (hop >= 5) throw ApiException('${uri.host} redirected too many times.');
         if (next.host != current.host || (current.scheme == 'https' && next.scheme != 'https')) {
-          throw ApiException('${current.host} sends Mediafy to ${next.origin}. Enter that address instead.');
+          throw ApiException('${current.host} sends Butterflix to ${next.origin}. Enter that address instead.');
         }
         if (status == 303 || ((status == 301 || status == 302) && verb != 'GET')) {
           verb = 'GET';
@@ -213,7 +213,7 @@ class Api {
       try {
         return ApiReply(jsonDecode(utf8.decode(response.bodyBytes)), current);
       } on FormatException {
-        throw ApiException('${current.host} sent a reply Mediafy could not read.');
+        throw ApiException('${current.host} sent a reply Butterflix could not read.');
       }
     }
   }
@@ -228,7 +228,7 @@ class Api {
 /// server sent something else (an HTML error page, nothing at all…).
 Map expectMap(dynamic json, String what) {
   if (json is Map) return json;
-  throw ApiException("The server's reply to $what wasn't what Mediafy expected.");
+  throw ApiException("The server's reply to $what wasn't what Butterflix expected.");
 }
 
 /// Builds a URI from a base URL, a path and optional query values, skipping

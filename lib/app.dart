@@ -6,14 +6,14 @@ import 'core/state.dart';
 import 'theme/themes.dart';
 import 'ui/shell.dart';
 
-class MediafyApp extends ConsumerWidget {
-  const MediafyApp({super.key});
+class ButterflixApp extends ConsumerWidget {
+  const ButterflixApp({super.key});
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final look = lookById(ref.watch(themeChoiceProvider));
     return MaterialApp(
-      title: 'Mediafy',
+      title: 'Butterflix',
       debugShowCheckedModeBanner: false,
       theme: buildTheme(look),
       themeAnimationDuration: const Duration(milliseconds: 350),

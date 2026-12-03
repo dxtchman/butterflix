@@ -6,7 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../core/profiles.dart';
 import '../core/state.dart';
-import '../theme/mediafy_theme.dart';
+import '../theme/butterflix_theme.dart';
 import 'common.dart';
 import 'genres_screen.dart';
 import 'home_screen.dart';
@@ -171,7 +171,10 @@ class _AppShellState extends ConsumerState<AppShell> {
                 onDestinationSelected: go,
                 labelType: NavigationRailLabelType.all,
                 minWidth: 88,
-                leading: const Padding(padding: EdgeInsets.only(top: 12, bottom: 24), child: MediafyWordmark(size: 20)),
+                leading: const Padding(
+                  padding: EdgeInsets.only(top: 12, bottom: 24),
+                  child: ButterflixWordmark(size: 20),
+                ),
                 trailing: const Expanded(
                   child: Align(
                     alignment: Alignment.bottomCenter,
@@ -306,7 +309,7 @@ class _CinemaBar extends StatelessWidget {
         padding: const EdgeInsets.symmetric(horizontal: 48),
         child: Row(
           children: [
-            const MediafyWordmark(size: 26),
+            const ButterflixWordmark(size: 26),
             const SizedBox(width: 40),
             for (final (i, d) in destinations.indexed)
               if (d.id != 'search' && d.id != 'settings')
@@ -354,7 +357,7 @@ class _GlassBar extends StatelessWidget {
     return Stack(
       alignment: Alignment.center,
       children: [
-        const Positioned(left: 48, child: MediafyWordmark(size: 22)),
+        const Positioned(left: 48, child: ButterflixWordmark(size: 22)),
         const Positioned(right: 48, child: _ProfileButton()),
         Frosted(
           radius: 999,

@@ -1,7 +1,7 @@
 import 'dart:convert';
 
-import 'package:mediafy_core/mediafy_core.dart';
-import 'package:mediafy_hub/mediafy_hub.dart';
+import 'package:butterflix_core/butterflix_core.dart';
+import 'package:butterflix_hub/butterflix_hub.dart';
 import 'package:shelf/shelf.dart';
 import 'package:test/test.dart';
 
@@ -105,7 +105,7 @@ void main() {
     final ok = await call(h, 'POST', '/api/admin/setup', body: {'password': 'correct horse', 'name': 'Andy Hub'});
     expect(ok.statusCode, 200);
     final cookie = ok.headers['set-cookie']!.split(';').first;
-    expect(cookie, startsWith('mediafy_hub='));
+    expect(cookie, startsWith('butterflix_hub='));
     expect((await call(h, 'GET', '/api/admin/status')).statusCode, 401);
     expect((await call(h, 'GET', '/api/admin/status', headers: {'cookie': cookie})).statusCode, 200);
     expect((await call(h, 'POST', '/api/admin/login', body: {'password': 'nope'})).statusCode, 401);

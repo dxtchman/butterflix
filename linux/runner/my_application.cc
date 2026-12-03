@@ -33,8 +33,8 @@ static void my_application_activate(GApplication* application) {
   // gtk_header_bar_set_show_close_button(header_bar, TRUE);
   // gtk_window_set_titlebar(window, GTK_WIDGET(header_bar));
 
-  gtk_window_set_title(window, "Mediafy");
-  gtk_window_set_icon_name(window, "mediafy");
+  gtk_window_set_title(window, "Butterflix");
+  gtk_window_set_icon_name(window, "butterflix");
 
   g_autoptr(FlDartProject) project = fl_dart_project_new();
   fl_dart_project_set_dart_entrypoint_arguments(

@@ -8,7 +8,7 @@
 		<true/>
 	</dict>
 	<key>NSLocalNetworkUsageDescription</key>
-	<string>Mediafy connects to Plex, Jellyfin and Emby servers on your home network.</string>
+	<string>Butterflix connects to Plex, Jellyfin and Emby servers on your home network.</string>
 	<key>CFBundleDevelopmentRegion</key>
 	<string>$(DEVELOPMENT_LANGUAGE)</string>
 	<key>CFBundleExecutable</key>

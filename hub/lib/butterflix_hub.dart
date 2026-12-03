@@ -1,4 +1,4 @@
-/// Mediafy Hub: the PC companion for the Mediafy app.
+/// Butterflix Hub: the PC companion for the Butterflix app.
 library;
 
 export 'src/auth.dart';

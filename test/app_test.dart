@@ -5,10 +5,10 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:mediafy/ui/cards.dart';
-import 'package:mediafy/app.dart';
-import 'package:mediafy/core/state.dart';
-import 'package:mediafy/theme/themes.dart';
+import 'package:butterflix/ui/cards.dart';
+import 'package:butterflix/app.dart';
+import 'package:butterflix/core/state.dart';
+import 'package:butterflix/theme/themes.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 Future<void> boot(
@@ -27,7 +27,7 @@ Future<void> boot(
     ProviderScope(
       overrides: [prefsProvider.overrideWithValue(prefs)],
       retry: (_, _) => null,
-      child: const MediafyApp(),
+      child: const ButterflixApp(),
     ),
   );
   await tester.pump(const Duration(milliseconds: 100));
@@ -96,7 +96,7 @@ void main() {
       ProviderScope(
         overrides: [prefsProvider.overrideWithValue(prefs)],
         retry: (_, _) => null,
-        child: const MediafyApp(),
+        child: const ButterflixApp(),
       ),
     );
     await tester.pump(const Duration(milliseconds: 100));
@@ -288,7 +288,7 @@ void main() {
     await tester.pump(const Duration(milliseconds: 500));
     await tester.tap(find.text('Live TV').first);
     await tester.pump(const Duration(milliseconds: 500));
-    expect(find.text('Mediafy News'), findsOneWidget);
+    expect(find.text('Butterflix News'), findsOneWidget);
     expect(find.text('Cinema Classics'), findsOneWidget);
 
     await tester.tap(find.text('Guide'));

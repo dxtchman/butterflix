@@ -4,7 +4,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 
 import '../core/models.dart';
-import '../theme/mediafy_theme.dart';
+import '../theme/butterflix_theme.dart';
 
 /// Network artwork sized to what is on screen (so a 1920 px backdrop isn't
 /// decoded for a 200 px card), fading in when ready and falling back to a

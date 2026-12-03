@@ -6,7 +6,7 @@ import 'media_server.dart';
 import 'models.dart';
 
 /// Jellyfin and Emby share most of their API (Jellyfin is an Emby fork).
-/// The differences Mediafy cares about:
+/// The differences Butterflix cares about:
 ///  * auth header: Jellyfin wants `Authorization: MediaBrowser ...`
 ///    (servers like Andyfin have legacy auth turned off); Emby wants
 ///    `X-Emby-Authorization` / `X-Emby-Token`.
