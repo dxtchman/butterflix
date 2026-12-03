@@ -1,6 +1,6 @@
 name: butterflix_hub
 description: Butterflix Hub, the PC companion for the Butterflix app (admin panel, watch sync, Watch Together relay).
-version: 0.2.0
+version: 0.3.0
 publish_to: none
 
 environment:

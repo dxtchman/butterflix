@@ -11,7 +11,7 @@ import 'db.dart';
 import 'rooms.dart';
 import 'sync_engine.dart';
 
-const hubVersion = '0.2.0';
+const hubVersion = '0.3.0';
 
 /// HTTP API for the admin panel (cookie session) and for paired Butterflix
 /// apps (bearer device token), plus the panel's static files.

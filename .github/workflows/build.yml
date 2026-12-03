@@ -1,7 +1,8 @@
 name: build
 
-# Every push to main builds all platforms (Actions minutes are free for
-# public repos). Download builds from a run's Artifacts.
+# Every push to main builds and checks all platforms (Actions minutes are free
+# for public repos). Download builds from a run's Artifacts. Tagging vX.Y.Z
+# publishes a GitHub Release with every platform's download.
 on:
   push:
     branches: [main]
@@ -46,21 +47,37 @@ jobs:
       - name: Hub container image
         run: docker build -f hub/Dockerfile -t butterflix-hub:ci .
 
+  # Each platform job builds the release download, then runs
+  # integration_test/player_test.dart: the real app plays a real clip through
+  # libmpv, resumes, skips an intro, shows Up Next and plays a download.
+
   linux:
     needs: test
     runs-on: ubuntu-latest
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
       - uses: subosito/flutter-action@v2
         with:
           flutter-version: ${{ env.FLUTTER_VERSION }}
           cache: true
-      - run: sudo apt-get update && sudo apt-get install -y ninja-build libgtk-3-dev libmpv-dev libsecret-1-dev
+      - run: sudo apt-get update && sudo apt-get install -y ninja-build libgtk-3-dev libmpv-dev libsecret-1-dev xvfb libgl1-mesa-dri
       - run: flutter build linux --release
+      # A tarball keeps the executable bit, which artifact zips drop.
+      - name: Package
+        run: |
+          mkdir -p dist/Butterflix
+          cp -r build/linux/x64/release/bundle/. dist/Butterflix/
+          cp linux/packaging/install.sh linux/packaging/butterflix.desktop assets/icon/butterflix.svg dist/Butterflix/
+          tar -C dist -czf dist/butterflix-linux-x64.tar.gz Butterflix
       - uses: actions/upload-artifact@v4
         with:
           name: butterflix-linux
-          path: build/linux/x64/release/bundle
+          path: dist/butterflix-linux-x64.tar.gz
+      - name: Playback check
+        env:
+          BUTTERFLIX_TEST_CLIP: ${{ github.workspace }}/integration_test/fixtures/test_clip.mkv
+        run: xvfb-run -a -s "-screen 0 1280x800x24" flutter test integration_test/player_test.dart -d linux
 
   android:
     needs: test
@@ -102,9 +119,44 @@ jobs:
           name: butterflix-android
           path: dist/*.apk
 
+  # Playback check on an Android emulator. The emulator reaches this
+  # machine's 127.0.0.1 as 10.0.2.2, where the clip is served.
+  android-test:
+    needs: test
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          cache: true
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - run: flutter pub get
+      - name: Serve the test clip
+        run: nohup python3 -m http.server 8099 --bind 127.0.0.1 --directory integration_test/fixtures > /dev/null 2>&1 &
+      - name: Playback check
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          arch: x86_64
+          target: google_apis
+          disable-animations: true
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none -camera-front none
+          script: flutter test integration_test/player_test.dart -d emulator-5554 --dart-define=BUTTERFLIX_TEST_CLIP=http://10.0.2.2:8099/test_clip.mkv
+
   windows:
     needs: test
     runs-on: windows-latest
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
       - uses: subosito/flutter-action@v2
@@ -112,14 +164,30 @@ jobs:
           flutter-version: ${{ env.FLUTTER_VERSION }}
           cache: true
       - run: flutter build windows --release
+      - name: Package
+        shell: pwsh
+        run: |
+          $out = "dist/Butterflix"
+          New-Item -ItemType Directory -Force $out | Out-Null
+          Copy-Item -Recurse build/windows/x64/runner/Release/* $out
+          # The Visual C++ runtime, so it runs on PCs that never installed it.
+          foreach ($dll in 'msvcp140.dll', 'vcruntime140.dll', 'vcruntime140_1.dll') {
+            Copy-Item "$env:WINDIR\System32\$dll" $out
+          }
+          Compress-Archive -Path $out -DestinationPath dist/butterflix-windows-x64.zip
       - uses: actions/upload-artifact@v4
         with:
           name: butterflix-windows
-          path: build/windows/x64/runner/Release
+          path: dist/butterflix-windows-x64.zip
+      - name: Playback check
+        env:
+          BUTTERFLIX_TEST_CLIP: ${{ github.workspace }}\integration_test\fixtures\test_clip.mkv
+        run: flutter test integration_test/player_test.dart -d windows
 
   macos:
     needs: test
     runs-on: macos-latest
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
       - uses: subosito/flutter-action@v2
@@ -127,37 +195,75 @@ jobs:
           flutter-version: ${{ env.FLUTTER_VERSION }}
           cache: true
       - run: flutter build macos --release
+      # ditto keeps the app bundle's symlinks and permissions.
+      - name: Package
+        run: |
+          mkdir -p dist
+          ditto -c -k --sequesterRsrc --keepParent build/macos/Build/Products/Release/Butterflix.app dist/butterflix-macos.zip
       - uses: actions/upload-artifact@v4
         with:
           name: butterflix-macos
-          path: build/macos/Build/Products/Release/butterflix.app
+          path: dist/butterflix-macos.zip
+      # The Mac app is sandboxed, so it fetches the clip over HTTP.
+      - name: Playback check
+        run: |
+          python3 -m http.server 8099 --bind 127.0.0.1 --directory integration_test/fixtures > /dev/null 2>&1 &
+          flutter test integration_test/player_test.dart -d macos --dart-define=BUTTERFLIX_TEST_CLIP=http://127.0.0.1:8099/test_clip.mkv
 
   ios:
     needs: test
     runs-on: macos-latest
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
       - uses: subosito/flutter-action@v2
         with:
           flutter-version: ${{ env.FLUTTER_VERSION }}
           cache: true
-      # Unsigned: proves it compiles. Installing on an iPhone needs signing
-      # with an Apple Developer account.
+      # Unsigned: installing on an iPhone means signing it, with a free Apple
+      # ID (Sideloadly, AltStore) or an Apple Developer account.
       - run: flutter build ios --release --no-codesign
+      - name: Package unsigned IPA
+        run: |
+          mkdir -p dist/Payload
+          cp -R build/ios/iphoneos/Runner.app dist/Payload/
+          (cd dist && zip -qry butterflix-ios-unsigned.ipa Payload && rm -rf Payload)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: butterflix-ios
+          path: dist/butterflix-ios-unsigned.ipa
+      - name: Boot an iPhone simulator
+        run: |
+          UDID=$(xcrun simctl list devices available -j | python3 -c "
+          import json, sys
+          devices = json.load(sys.stdin)['devices']
+          print(next(d['udid'] for runtime, ds in sorted(devices.items(), reverse=True) if 'iOS' in runtime for d in ds if d['name'].startswith('iPhone')))")
+          echo "Simulator $UDID"
+          xcrun simctl boot "$UDID"
+          xcrun simctl bootstatus "$UDID" -b
+          echo "SIM_UDID=$UDID" >> "$GITHUB_ENV"
+      - name: Playback check
+        run: |
+          python3 -m http.server 8099 --bind 127.0.0.1 --directory integration_test/fixtures > /dev/null 2>&1 &
+          flutter test integration_test/player_test.dart -d "$SIM_UDID" --dart-define=BUTTERFLIX_TEST_CLIP=http://127.0.0.1:8099/test_clip.mkv
 
-  # Tagging vX.Y.Z publishes a GitHub Release with the Android APKs.
   release:
     if: startsWith(github.ref, 'refs/tags/v')
-    needs: [android]
+    needs: [android, android-test, linux, windows, macos, ios]
     runs-on: ubuntu-latest
     permissions:
       contents: write
     steps:
+      - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
         with:
-          name: butterflix-android
+          pattern: butterflix-*
           path: dist
+          merge-multiple: true
+      - run: ls -la dist
       - uses: softprops/action-gh-release@v2
         with:
-          files: dist/*.apk
+          name: Butterflix ${{ github.ref_name }}
+          body_path: .github/release-notes.md
+          files: dist/*
           generate_release_notes: true

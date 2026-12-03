@@ -97,7 +97,7 @@ abstract class MediaServer {
 /// Who we are, sent to servers so they can show "Butterflix on Linux" in their
 /// device lists.
 class ClientInfo {
-  const ClientInfo({required this.deviceId, this.version = '0.2.0', this.platform = 'Linux'});
+  const ClientInfo({required this.deviceId, this.version = '0.3.0', this.platform = 'Linux'});
 
   final String deviceId;
   final String version;

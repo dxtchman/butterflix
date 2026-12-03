@@ -1,7 +1,10 @@
 # Butterflix
 
 One app for your **Plex**, **Jellyfin** and **Emby** servers, on Windows, macOS, Linux, iPhone/iPad and Android
-(plus the web). Working name.
+(plus the web).
+
+**Download:** the [latest release](https://github.com/dxtchman/butterflix/releases/latest) has every platform,
+with install steps for each.
 
 - **Three themes:** Cinema (black, bold, full-bleed), Glass (frosted, rounded, calm) and Wave (Jellywave's
   purple-to-blue gradients). Each theme has its own hero, navigation, cards and hover behaviour, not just
@@ -56,7 +59,7 @@ flutter run -d linux          # or: windows, macos, chrome, <android device>, <i
 | Android | Linux / macOS / Windows | `flutter build apk` |
 | Web | anywhere | `flutter build web` (browser codecs only, no libmpv) |
 | Windows | Windows | libmpv is bundled automatically |
-| macOS, iOS | a Mac with Xcode | libmpv is bundled automatically; iPhone installs need an Apple Developer account |
+| macOS, iOS | a Mac with Xcode | libmpv is bundled automatically; iPhone installs need signing: a free Apple ID (Sideloadly, AltStore) or an Apple Developer account |
 
 **Fedora codecs:** Fedora's `ffmpeg-free` has no H.264/HEVC/E-AC3/VC-1 decoders, and libmpv uses whatever ffmpeg
 the system has. With RPM Fusion enabled:
@@ -66,14 +69,19 @@ sudo dnf swap ffmpeg-free ffmpeg --allowerasing
 sudo dnf install ffmpeg-devel mpv-devel
 ```
 
-**Playback test** (opens a real window, plays a file through libmpv, checks resume and progress reports):
+**Playback test** (opens a real window, plays a clip through libmpv, checks resume, skip intro, Up Next and
+offline playback). It uses the generated 30-second clip in `integration_test/fixtures` unless
+`BUTTERFLIX_TEST_CLIP` names another file or an http URL:
 
 ```bash
-BUTTERFLIX_TEST_CLIP=/path/to/video.mkv flutter test integration_test/player_test.dart -d linux
+flutter test integration_test/player_test.dart -d linux
 ```
 
-**CI** (`.github/workflows/build.yml`): every push to `main` runs the tests and builds Linux, Android, Windows,
-macOS and iOS (unsigned). Builds are downloadable from each run's Artifacts.
+**CI** (`.github/workflows/build.yml`): every push to `main` runs the tests, builds Linux, Android, Windows,
+macOS and iOS (unsigned), and runs the playback test in the real app on each: Linux under Xvfb, Windows, macOS,
+an Android emulator and an iPhone simulator. Builds are downloadable from each run's Artifacts. Pushing a `vX.Y.Z`
+tag publishes a Release with every download once all of that passes; its install notes are
+`.github/release-notes.md`.
 
 **Material library:** the app uses `package:material_ui`. media_kit_video's controls still use the framework's
 deprecated `package:flutter/material.dart`, so `player_screen.dart` alone imports it (as `fm`) and gives the

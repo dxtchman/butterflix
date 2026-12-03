@@ -14,6 +14,7 @@ import 'package:butterflix/core/models.dart';
 import 'package:butterflix/core/state.dart';
 import 'package:butterflix/theme/themes.dart';
 import 'package:butterflix/ui/player_screen.dart';
+import 'package:path_provider/path_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 /// Serves one local file and records what the player reports back.
@@ -65,14 +66,37 @@ Future<void> settle(WidgetTester tester, {int seconds = 1}) async {
   }
 }
 
-/// Runs on a real device/desktop: `flutter test integration_test -d linux`
-/// with BUTTERFLIX_TEST_CLIP pointing at a video file.
+/// The clip the tests play. BUTTERFLIX_TEST_CLIP (an environment variable or
+/// a --dart-define) can name a video file or an http URL; a URL is downloaded
+/// to the app's temp folder first, so phones, simulators and the sandboxed
+/// macOS app can use a clip served from the computer running the tests.
+/// Without it, the generated 30-second clip in integration_test/fixtures.
+Future<String> testClip() async {
+  var clip = Platform.environment['BUTTERFLIX_TEST_CLIP'] ?? const String.fromEnvironment('BUTTERFLIX_TEST_CLIP');
+  if (clip.isEmpty) clip = 'integration_test/fixtures/test_clip.mkv';
+  if (!clip.startsWith('http')) return File(clip).absolute.path;
+  final file = File('${(await getTemporaryDirectory()).path}/butterflix_test_clip.mkv');
+  if (!file.existsSync()) {
+    final client = HttpClient();
+    try {
+      final response = await (await client.getUrl(Uri.parse(clip))).close();
+      if (response.statusCode != 200) throw HttpException('HTTP ${response.statusCode} for $clip');
+      await response.pipe(file.openWrite());
+    } finally {
+      client.close();
+    }
+  }
+  return file.path;
+}
+
+/// Runs on a real device, simulator or desktop:
+/// `flutter test integration_test/player_test.dart -d linux` (or -d windows,
+/// macos, an emulator or a simulator).
 void main() {
   IntegrationTestWidgetsFlutterBinding.ensureInitialized();
 
   testWidgets('libmpv plays a local MKV, resumes from a position and reports progress', (tester) async {
-    final clip = Platform.environment['BUTTERFLIX_TEST_CLIP'] ?? const String.fromEnvironment('BUTTERFLIX_TEST_CLIP');
-    expect(clip, isNotEmpty, reason: 'set BUTTERFLIX_TEST_CLIP');
+    final clip = (await tester.runAsync(testClip))!;
     MediaKit.ensureInitialized();
     SharedPreferences.setMockInitialValues({});
     final prefs = await SharedPreferences.getInstance();
@@ -145,7 +169,7 @@ void main() {
   });
 
   testWidgets('skip intro jumps past it; credits bring Up Next, which plays the next episode', (tester) async {
-    final clip = Platform.environment['BUTTERFLIX_TEST_CLIP'] ?? const String.fromEnvironment('BUTTERFLIX_TEST_CLIP');
+    final clip = (await tester.runAsync(testClip))!;
     MediaKit.ensureInitialized();
     SharedPreferences.setMockInitialValues({});
     final prefs = await SharedPreferences.getInstance();
@@ -216,9 +240,9 @@ void main() {
   });
 
   testWidgets('a downloaded title plays from disk with its saved skip markers', (tester) async {
-    final clip = Platform.environment['BUTTERFLIX_TEST_CLIP'] ?? const String.fromEnvironment('BUTTERFLIX_TEST_CLIP');
+    final clip = (await tester.runAsync(testClip))!;
     MediaKit.ensureInitialized();
-    final dir = await Directory.systemTemp.createTemp('butterflix-offline');
+    final dir = await (await getTemporaryDirectory()).createTemp('butterflix-offline');
     addTearDown(() => dir.delete(recursive: true));
     const ep = MediaItem(
       accountId: 'demo:demo:demo',

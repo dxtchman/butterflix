@@ -39,14 +39,14 @@ packages:
       path: "packages/butterflix_core"
       relative: true
     source: path
-    version: "0.2.0"
+    version: "0.3.0"
   butterflix_hub:
     dependency: "direct dev"
     description:
       path: hub
       relative: true
     source: path
-    version: "0.2.0"
+    version: "0.3.0"
   characters:
     dependency: transitive
     description:

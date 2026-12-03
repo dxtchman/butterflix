@@ -1,6 +1,6 @@
 name: butterflix_core
 description: Server-neutral media model and Plex / Jellyfin / Emby clients shared by the Butterflix app and Butterflix Hub. Pure Dart.
-version: 0.2.0
+version: 0.3.0
 publish_to: none
 
 environment:
