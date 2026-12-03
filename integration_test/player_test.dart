@@ -59,6 +59,24 @@ class FileServer extends DemoServer {
   Future<MediaItem?> nextEpisode(MediaItem episode) async => episode.id == 'ep1' ? next : null;
 }
 
+/// Every text on screen, for failure messages: on a phone or simulator the
+/// screen can't be seen, so a failed check says what was there instead.
+String screenTexts() =>
+    'On screen: ${find.byType(Text).evaluate().map((e) => (e.widget as Text).data ?? '').where((t) => t.isNotEmpty).join(' | ')}';
+
+bool get onPhone => Platform.isAndroid || Platform.isIOS;
+
+/// Pumps frames until [finder] matches or [timeout] passes. The controls
+/// hide again after 3 seconds, so a fixed wait can miss them on a slow
+/// machine or emulator.
+Future<void> pumpUntilFound(WidgetTester tester, Finder finder, {Duration timeout = const Duration(seconds: 3)}) async {
+  final end = DateTime.now().add(timeout);
+  while (finder.evaluate().isEmpty && DateTime.now().isBefore(end)) {
+    await tester.pump(const Duration(milliseconds: 50));
+    await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 50)));
+  }
+}
+
 Future<void> settle(WidgetTester tester, {int seconds = 1}) async {
   await tester.runAsync(() => Future<void>.delayed(Duration(seconds: seconds)));
   for (var i = 0; i < 5; i++) {
@@ -75,7 +93,9 @@ Future<String> testClip() async {
   var clip = Platform.environment['BUTTERFLIX_TEST_CLIP'] ?? const String.fromEnvironment('BUTTERFLIX_TEST_CLIP');
   if (clip.isEmpty) clip = 'integration_test/fixtures/test_clip.mkv';
   if (!clip.startsWith('http')) return File(clip).absolute.path;
-  final file = File('${(await getTemporaryDirectory()).path}/butterflix_test_clip.mkv');
+  final dir = await getTemporaryDirectory();
+  await dir.create(recursive: true); // a fresh sandboxed Mac app has no Caches folder yet
+  final file = File('${dir.path}/butterflix_test_clip.mkv');
   if (!file.existsSync()) {
     final client = HttpClient();
     try {
@@ -139,15 +159,18 @@ void main() {
     await tester.runAsync(() => Future<void>.delayed(const Duration(seconds: 4)));
     await tester.pump();
 
-    // media_kit shows its controls when the mouse moves over the video.
-    final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
-    await mouse.addPointer(location: const Offset(10, 10));
-    await mouse.moveTo(tester.getCenter(find.byType(Scaffold).last));
-    for (var i = 0; i < 10; i++) {
-      await tester.pump(const Duration(milliseconds: 100));
+    expect(find.text("Can't play this"), findsNothing, reason: screenTexts());
+    // media_kit shows its controls when the mouse moves over the video on a
+    // computer, and on a tap on a phone.
+    if (onPhone) {
+      await tester.tapAt(tester.getCenter(find.byType(Scaffold).last));
+    } else {
+      final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+      await mouse.addPointer(location: const Offset(10, 10));
+      await mouse.moveTo(tester.getCenter(find.byType(Scaffold).last));
     }
-    expect(find.text('Test clip'), findsWidgets, reason: 'player top bar shows the title');
-    expect(find.text("Can't play this"), findsNothing);
+    await pumpUntilFound(tester, find.text('Test clip'));
+    expect(find.text('Test clip'), findsWidgets, reason: 'player top bar shows the title. ${screenTexts()}');
     expect(tester.takeException(), isNull);
 
     await tester.tap(find.byTooltip('Back').first);
@@ -215,9 +238,10 @@ void main() {
       ),
     );
     await tester.tap(find.text('Play'));
-    await settle(tester, seconds: 3);
+    // The intro runs from 1 s to 9 s; catch the button as soon as it shows.
+    await pumpUntilFound(tester, find.text('Skip intro'), timeout: const Duration(seconds: 10));
 
-    expect(find.text('Skip intro'), findsOneWidget, reason: 'inside the intro the button shows');
+    expect(find.text('Skip intro'), findsOneWidget, reason: 'inside the intro the button shows. ${screenTexts()}');
     await tester.tap(find.text('Skip intro'));
     await settle(tester, seconds: 2);
     expect(find.text('Skip intro'), findsNothing);
@@ -291,9 +315,9 @@ void main() {
       ),
     );
     await tester.tap(find.text('Play'));
-    await settle(tester, seconds: 3);
+    await pumpUntilFound(tester, find.text('Skip intro'), timeout: const Duration(seconds: 10));
     expect(server.started, isEmpty, reason: 'no stream requested: it played the local file');
-    expect(find.text('Skip intro'), findsOneWidget, reason: 'skip markers came from the download');
+    expect(find.text('Skip intro'), findsOneWidget, reason: 'skip markers came from the download. ${screenTexts()}');
     expect(tester.takeException(), isNull);
   });
 }

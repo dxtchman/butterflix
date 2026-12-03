@@ -537,8 +537,11 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
   /// with data saving, the lightest copy.
   Future<VersionPreference> _preference() async {
     if (!_isMobile) return VersionPreference.best;
-    final size = MediaQuery.sizeOf(context);
-    final tv = size.shortestSide >= 700 && defaultTargetPlatform == TargetPlatform.android;
+    // Runs from initState, before this screen may depend on MediaQuery, so
+    // read the window's size straight from the view.
+    final view = WidgetsBinding.instance.platformDispatcher.implicitView;
+    final shortestSide = view == null ? 0.0 : (view.physicalSize / view.devicePixelRatio).shortestSide;
+    final tv = shortestSide >= 700 && defaultTargetPlatform == TargetPlatform.android;
     if (tv) return VersionPreference.best;
     if (_prefs.dataSaver) {
       try {

@@ -386,8 +386,10 @@ class CenteredMessage extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final look = context.look;
+    // Scrolls when the screen is short (a phone in landscape), so a long
+    // message never overflows.
     return Center(
-      child: Padding(
+      child: SingleChildScrollView(
         padding: const EdgeInsets.all(32),
         child: ConstrainedBox(
           constraints: const BoxConstraints(maxWidth: 420),
