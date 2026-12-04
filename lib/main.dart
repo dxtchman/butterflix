@@ -6,6 +6,7 @@ import 'package:media_kit/media_kit.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'app.dart';
+import 'core/device.dart';
 import 'core/state.dart';
 
 Future<void> main() async {
@@ -13,6 +14,7 @@ Future<void> main() async {
   CoreConfig.browser = kIsWeb;
   CoreConfig.log = debugPrint;
   MediaKit.ensureInitialized();
+  await VideoSupport.probe();
   final prefs = await SharedPreferences.getInstance();
   runApp(
     ProviderScope(

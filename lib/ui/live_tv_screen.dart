@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:media_kit/media_kit.dart';
 import 'package:media_kit_video/media_kit_video.dart';
 
+import '../core/device.dart';
 import '../core/media_server.dart';
 import '../core/models.dart';
 import '../core/state.dart';
@@ -453,7 +454,7 @@ class LivePlayerScreen extends ConsumerStatefulWidget {
 
 class _LivePlayerScreenState extends ConsumerState<LivePlayerScreen> {
   late final Player _player = Player(configuration: const PlayerConfiguration(title: 'Butterflix'));
-  late final VideoController _video = VideoController(_player);
+  late final VideoController _video = VideoController(_player, configuration: VideoSupport.configuration);
   late LiveChannel _channel = widget.channel;
   late final Map<String, MediaServer> _servers = ref.read(serversProvider);
   PlaybackSession? _session;

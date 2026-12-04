@@ -9,6 +9,7 @@ import 'package:integration_test/integration_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:media_kit/media_kit.dart';
 import 'package:butterflix/core/demo.dart';
+import 'package:butterflix/core/device.dart';
 import 'package:butterflix/core/downloads.dart';
 import 'package:butterflix/core/models.dart';
 import 'package:butterflix/core/state.dart';
@@ -114,6 +115,8 @@ Future<String> testClip() async {
 /// macos, an emulator or a simulator).
 void main() {
   IntegrationTestWidgetsFlutterBinding.ensureInitialized();
+  // As the app does at startup: software video where the GPU can't do it.
+  setUpAll(VideoSupport.probe);
 
   testWidgets('libmpv plays a local MKV, resumes from a position and reports progress', (tester) async {
     final clip = (await tester.runAsync(testClip))!;

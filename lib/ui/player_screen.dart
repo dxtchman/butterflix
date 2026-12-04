@@ -70,7 +70,7 @@ class PlayerScreen extends ConsumerStatefulWidget {
 
 class _PlayerScreenState extends ConsumerState<PlayerScreen> {
   late final Player _player = Player(configuration: const PlayerConfiguration(title: 'Butterflix'));
-  late final VideoController _video = VideoController(_player);
+  late final VideoController _video = VideoController(_player, configuration: VideoSupport.configuration);
   final _subs = <StreamSubscription<Object?>>[];
   Timer? _ticker;
 
