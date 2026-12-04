@@ -243,10 +243,26 @@ class Downloads extends Notifier<List<DownloadRecord>> {
     unawaited(_pump());
   }
 
-  Future<void> _save() async {
-    if (kIsWeb) return;
-    final f = _index(await _folder());
-    await f.writeAsString(jsonEncode([for (final r in state) r.toJson()]));
+  Future<void> _saving = Future.value();
+
+  /// Completes when every save asked for so far is on disk.
+  @visibleForTesting
+  Future<void> get saved => _saving;
+
+  /// Saves one at a time, writing a temp file and renaming it over the index,
+  /// so a reader (or a crash mid-write) never sees a half-written index.
+  Future<void> _save() {
+    if (kIsWeb) return Future.value();
+    return _saving = _saving.then((_) async {
+      try {
+        final d = await _folder();
+        final tmp = File('${d.path}/downloads.json.tmp');
+        await tmp.writeAsString(jsonEncode([for (final r in state) r.toJson()]), flush: true);
+        await tmp.rename(_index(d).path);
+      } catch (e) {
+        debugPrint('Saving the downloads index failed: $e');
+      }
+    });
   }
 
   void _put(DownloadRecord r, {bool save = true}) {

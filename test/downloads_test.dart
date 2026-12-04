@@ -97,6 +97,7 @@ void main() {
     expect(downloads.localFile(episode), r.path);
 
     // Survives a restart: the index is on disk.
+    await downloads.saved;
     final index = jsonDecode(await File('${dir.path}/downloads.json').readAsString()) as List;
     expect(index.single['state'], 'done');
 
