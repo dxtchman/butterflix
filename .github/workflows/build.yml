@@ -208,7 +208,17 @@ jobs:
       - name: Playback check
         run: |
           python3 -m http.server 8099 --bind 127.0.0.1 --directory integration_test/fixtures > /dev/null 2>&1 &
-          flutter test integration_test/player_test.dart -d macos --dart-define=BUTTERFLIX_TEST_CLIP=http://127.0.0.1:8099/test_clip.mkv
+          flutter test integration_test/player_test.dart -d macos --reporter expanded --dart-define=BUTTERFLIX_TEST_CLIP=http://127.0.0.1:8099/test_clip.mkv
+      - name: Crash reports
+        if: failure()
+        run: |
+          ls -la ~/Library/Logs/DiagnosticReports/ || true
+          for f in ~/Library/Logs/DiagnosticReports/*utterflix*; do
+            [ -f "$f" ] || continue
+            echo "===== $f"
+            head -c 20000 "$f"
+          done
+          log show --last 10m --style compact --predicate 'process CONTAINS[c] "butterflix"' 2>/dev/null | grep -iE 'error|fault|crash|mpv|metal|opengl|terminat' | tail -80 || true
 
   ios:
     needs: test
